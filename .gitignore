@@ -2,3 +2,5 @@ node_modules/
 release/
 *.tgz
 .DS_Store
+.venv/
+site/
