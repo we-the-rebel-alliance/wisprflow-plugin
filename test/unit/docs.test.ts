@@ -128,8 +128,11 @@ test("the docs job builds the site and ci fails closed when it does not", () => 
   assert.equal(ci.needs, "docs")
   assert.match(ci.if ?? "", /^\$\{\{ !cancelled\(\) \}\}$/)
   const gate = ci.steps?.[0]?.run ?? ""
-  assert.ok(gate.includes("needs.docs.result"), "the first step reads the docs result")
-  assert.ok(gate.includes("success"), "the first step fails unless docs succeeded")
+  assert.match(
+    gate,
+    /if \[ "\$\{\{ needs\.docs\.result \}\}" != "success" \]; then\n\s*.*\n\s*exit 1/,
+    "the first step compares the docs result and exits 1 unless it succeeded",
+  )
 })
 
 test("the Pages deploy is held to a push to master", () => {
