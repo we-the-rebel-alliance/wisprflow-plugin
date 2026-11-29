@@ -1,59 +1,61 @@
 # Wispr Flow
 
-An OpenCode plugin for Wispr Flow. It reads the meetings Wispr Flow's Notetaker captured — each with its start,
-attendees, summary and share link — as normalised events for an app or an automation, and it passes the vendor's own MCP
-tools through for everything else: transcripts, summaries, Scratchpad notes, folders, calendar events and contact
-lookups.
+[![ci](https://github.com/we-the-rebel-alliance/wisprflow-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/wisprflow-plugin/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/wisprflow-plugin)](https://github.com/we-the-rebel-alliance/wisprflow-plugin/releases)
+[![docs](https://img.shields.io/badge/docs-MkDocs%20Material-blue)](https://we-the-rebel-alliance.github.io/wisprflow-plugin/)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
 
-The plugin follows [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0. Wispr Flow's MCP
-server holds the credentials; the plugin stores none.
+Wispr Flow's Notetaker meetings in OpenCode, for people and teams whose meetings Wispr Flow records: one Wispr Flow
+account per alias, each meeting as an event for an app or an automation, and Wispr Flow's own MCP tools for everything
+else.
 
-## Install
+## What it does
+
+- Read Notetaker meetings as contract events, oldest first, with each meeting's start, attendees, summary and share
+  link.
+- Read on from a cursor that is bound to the account, so a restart continues where it stopped and another account's
+  cursor is refused.
+- Read transcripts, summaries, Scratchpad notes, folders, calendar events and contact details through Wispr Flow's own
+  16 MCP tools.
+- Report every alias as `ready`, `needs_sign_in` or `error`, and name the signed-in owner of one alias.
+- Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
+  cursor.
+
+## Highlights
+
+- **Notetaker events.** A meeting arrives with its start, attendees, summary and share link, and a page carries a
+  cursor and a gap when the provider cannot reach further.
+- **16 pass-through tools.** Every Wispr Flow MCP tool is declared read, so its class and access rule are known before
+  it runs.
+- **One server per alias.** `wisprflow` is the default; `wisprflow-work` and `wisprflow-personal` are others, each with
+  its own OAuth session.
+- **No credentials of its own.** OpenCode owns sign-in, the MCP transport, permission prompts and limits.
+- **No writes.** The plugin declares no action and no bus event; it reads and reports.
+- **Three access levels.** `all`, `ask-changes` and `read-only` set the ceiling for every generated rule, and the two
+  contact-data tools ask at every level.
+- **Account-bound cursors.** A cursor from another account or an older sign-in is refused, never silently restarted.
+- **Two agent skills.** `wisprflow` covers reads, and `wisprflow-meeting-brief` prepares a meeting brief.
+
+## 30-second start
 
 ```sh
 opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0
+opencode mcp auth wisprflow
 ```
 
-The plugin needs OpenCode `>=2.4.1 <2.5.0`. Tested on 2.4.1.
+Ask the agent to list your latest meetings, or call `status` to see every alias. The plugin needs OpenCode
+`>=2.4.1 <2.5.0`; it is tested on 2.4.1.
 
-## Sign in
+## Documentation
 
-One account is the `default` alias, with the MCP server `wisprflow`. Several accounts are one MCP server per alias:
-`wisprflow-work`, `wisprflow-personal`, and so on. Each server has its own OAuth session, so one alias can never read
-another's meetings.
+| Section | Pages |
+|---|---|
+| Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md), [Configuration](docs/configuration.md) |
+| Guides | [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Troubleshooting](docs/guides/troubleshooting.md) |
+| Reference | [Capabilities](docs/capabilities.md), [Errors](docs/reference/errors.md), [Security](docs/reference/security.md) |
+| Development | [Architecture](docs/development/architecture.md), [Testing and checks](docs/development/testing.md), [Release](docs/development/release.md) |
 
-1. Configure the aliases in the plugin's options:
-
-   ```json
-   { "accounts": { "work": {}, "personal": {} } }
-   ```
-
-2. Sign in to each server through OpenCode's MCP sign-in, or `opencode mcp auth wisprflow-work`.
-
-3. Call `tools.wisprflow.probe` with `{ "account": "work" }` to see which sign-in the alias holds, then read events.
-
-An alias's owner is OpenCode's sign-in, never a Wispr Flow identity: the owner is always marked `"verified": false`.
-
-## Options
-
-The options are `access`, `accounts` and `allowUntestedHost`; [configuration](docs/configuration.md) has the full
-schema.
-
-- `access` is `all` (the default), `ask-changes` or `read-only`.
-- `accounts` is one profile per alias. The profile has no fields today; the alias names the MCP server and its sign-in.
-- `allowUntestedHost` starts the plugin outside `>=2.4.1 <2.5.0`; leave it `false`.
-
-## Access
-
-- `all` runs every read. Two pass-through tools ask anyway, because they return other people's contact data:
-  `get_participant_contacts` and `get_meeting_participants_enriched`.
-- `ask-changes` runs reads and asks before those two tools.
-- `read-only` runs reads and still asks before those two tools: their `ask` effect narrows a read, and no level turns a
-  read into a deny.
-
-The plugin writes nothing, so no method changes anything at any level.
-
-## Capabilities
+The declaration below is generated from the manifest.
 
 <!-- generated:capabilities -->
 ### Methods
@@ -96,24 +98,7 @@ None.
 None.
 <!-- /generated:capabilities -->
 
-## Troubleshooting
-
-- **`NEEDS_SIGN_IN`.** Sign the alias's MCP server in through OpenCode (`/connect`, or `opencode mcp auth
-  wisprflow-<alias>`), then call `probe` to confirm the owner and read again.
-- **`status` says an account is not ready.** Call `tools.wisprflow.status`; it lists every alias with `ready`,
-  `needs_sign_in` or `error` and gives one next step. It reads no content and needs no account.
-- **`ACCOUNT_REQUIRED`.** The plugin serves several aliases; pass `account` with one of the aliases the error names.
-  **`ACCOUNT_UNKNOWN`** means the alias is not one the options declare.
-- **`CURSOR_INVALID`.** Start the source again without the cursor. A cursor belongs to one plugin, source and account;
-  never pass another account's cursor. **`ACCOUNT_MISMATCH`** means the cursor belongs to an older sign-in for the same
-  alias; start again with `since`.
-- **`SOURCE_UNKNOWN`.** This plugin has one events source, `wisprflow`; omit `source` or pass that name.
-- **`UNAVAILABLE`.** The vendor's MCP server is not connected or the tool failed. Read `status` for the exact next step;
-  an MCP server that stays missing usually needs a restart.
-- **A tool asks every time.** `get_participant_contacts` and `get_meeting_participants_enriched` are `ask` at every
-  access level because they return other people's contact data. The person answers the ask.
-
-## Errors
+### Errors
 
 <!-- generated:errors -->
 | Code | Meaning |
@@ -141,14 +126,27 @@ None.
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
 
-## Docs
+## Development
 
-- [Capabilities](docs/capabilities.md)
-- [Configuration](docs/configuration.md)
-- [Accounts](docs/accounts.md)
-- [Automations](docs/automations.md)
-- [Architecture](docs/architecture.md)
-- [Security](docs/security.md)
+```sh
+npm ci --ignore-scripts
+npm run check
+python3 -m venv .venv
+.venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
+```
 
-The contract, the plugin standard and the conformance kit live in
-[plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract).
+`npm run check` runs Biome, the type check, the bundle, the unit, host and fixture tests, the pack test,
+`plugin-kit check` and `plugin-kit docs --check`. CI runs the same steps in its `ci` job after its `docs` job, and fails
+when the committed `dist/` is stale. [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
+
+## Release
+
+A release is an annotated tag `v<version>` on a `master` commit whose CI passed, cut with
+`npx plugin-kit release <version>`. The release workflow checks that the tag names the package version, packs the
+tarball, the conformance report and `SHA256SUMS`, and creates the GitHub Release. Nothing is published to npm; a
+consumer pins the tag. See [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

@@ -33,6 +33,8 @@ access rule are known. It writes nothing.
 | `npm run test:host` | rebuilds `dist/index.js` and runs the host tests in the embedded OpenCode 2.4.1 host |
 | `npx plugin-kit check` | the conformance gate: T0, T1, docs, forbidden patterns, no bundled kit |
 | `npm run docs` | regenerates the generated doc sections from the manifest |
+| `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned tooling |
+| `.venv/bin/mkdocs build --strict` | builds the docs site as CI does |
 | `npm run fixtures` | rebuilds the synthetic provider's recorded conformance fixture |
 | `npx plugin-kit record --account <alias>` | records and redacts a conformance fixture from a real account |
 | `npx plugin-kit release <version>` | cuts a release; the owner pushes the tag and CI publishes it |
@@ -53,7 +55,8 @@ test/fixture.test.ts      replays fixtures/conformance.json through the handlers
 test/pack/                the packed tarball installed and started in OpenCode 2.4.1
 fixtures/conformance.json the recorded answers the conformance kit replays
 skills/                   the agent guides
-docs/                     capabilities, configuration, accounts, automations, architecture, security
+docs/                     getting started, guides, reference and development, with the generated pages at its root
+mkdocs.yml                the Material theme site and its navigation
 biome.json                Biome's recommended lint rules; generated folders and the lockfile are excluded
 scripts/bundle.mjs        builds the committed dist/index.js with esbuild
 scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
@@ -115,7 +118,9 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
 ## Docs
 
 Generated sections sit between `<!-- generated:<section> -->` and `<!-- /generated:<section> -->` markers; edit the
-manifest, not the section. Hand-written text is plain English: short sentences, one term per concept.
+manifest, not the section. Five files carry them: `README.md`, `docs/capabilities.md`, `docs/configuration.md`,
+`docs/accounts.md` and `docs/automations.md`. Hand-written text is plain English: short sentences, one term per concept.
+`mkdocs build --strict` fails on a broken link or a page missing from `nav`.
 
 ## Forbidden
 
