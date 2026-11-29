@@ -1,7 +1,8 @@
 name: CI
 
-# The required check is named ci: the org ruleset requires that name. It needs the docs job, which builds the MkDocs
-# site, and runs the whole gate, so the required check covers typecheck, build, tests, conformance, docs drift and the
+# The required check is named ci: the org ruleset requires that name. It waits for the docs job and runs even when
+# docs fails, and its first step fails unless docs succeeded, so a broken site cannot leave the required check skipped.
+# It then runs the whole gate, so the required check covers typecheck, build, tests, conformance, docs drift and the
 # forbidden scan.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
@@ -37,9 +38,16 @@ jobs:
   ci:
     name: ci
     needs: docs
+    if: ${{ !cancelled() }}
     runs-on: boxd-public
     timeout-minutes: 30
     steps:
+      - name: Require the docs job
+        run: |
+          if [ "${{ needs.docs.result }}" != "success" ]; then
+            echo "docs finished with ${{ needs.docs.result }}, not success"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

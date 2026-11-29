@@ -117,13 +117,19 @@ test("the MkDocs site is Material, lists every page and pins its requirements", 
   assert.deepEqual(requirements.filter((line) => !line.includes("==")), [])
 })
 
-test("the docs job builds the site and ci needs it", () => {
+test("the docs job builds the site and ci fails closed when it does not", () => {
   const workflow = parse(read(".github/workflows/ci.yml")) as { readonly jobs?: Record<string, Job> }
   const docs = workflow.jobs?.docs
   assert.ok(docs !== undefined)
   assert.equal(docs["runs-on"], "boxd-public")
   assert.ok(docs.steps?.some((step) => step.run?.includes("mkdocs build --strict")))
-  assert.equal(workflow.jobs?.ci?.needs, "docs")
+  const ci = workflow.jobs?.ci
+  assert.ok(ci !== undefined)
+  assert.equal(ci.needs, "docs")
+  assert.match(ci.if ?? "", /^\$\{\{ !cancelled\(\) \}\}$/)
+  const gate = ci.steps?.[0]?.run ?? ""
+  assert.ok(gate.includes("needs.docs.result"), "the first step reads the docs result")
+  assert.ok(gate.includes("success"), "the first step fails unless docs succeeded")
 })
 
 test("the Pages deploy is held to a push to master", () => {
