@@ -11,7 +11,16 @@ import { parse } from "yaml"
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const read = (path: string): string => readFileSync(join(root, path), "utf8")
 
-const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const SECTIONS = [
+  "What it does",
+  "Contract",
+  "Highlights",
+  "30-second start",
+  "Documentation",
+  "Development",
+  "Release",
+  "Licence",
+]
 const NAV_PAGES = [
   "index.md",
   "getting-started/installation.md",
@@ -20,6 +29,7 @@ const NAV_PAGES = [
   "accounts.md",
   "automations.md",
   "capabilities.md",
+  "reference/contract.md",
   "reference/errors.md",
   "reference/security.md",
   "development/architecture.md",
@@ -95,6 +105,31 @@ test("the README has the standard's sections, in order", () => {
   assert.deepEqual(missing, [])
   assert.deepEqual(positions, [...positions].sort((left, right) => left - right))
   assert.equal(found.includes("license"), false)
+})
+
+test("the README states the contract, and the docs site says it in full", () => {
+  const labels = ["For", "Not for", "Publishes", "Consumes", "Run by"]
+  const readme = prose(read("README.md"))
+  const contract = /^## Contract\s*\n([\s\S]*?)(?=^## )/m.exec(readme)?.[1] ?? ""
+  assert.notEqual(contract, "", "the README has a ## Contract section")
+  let previous = -1
+  for (const label of labels) {
+    assert.match(contract, new RegExp(`^- \\*\\*${label}:\\*\\* \\S`, "m"), `the contract's **${label}:** line says something`)
+    const at = contract.indexOf(`**${label}:**`)
+    assert.ok(at > previous, `**${label}:** follows the line before it`)
+    previous = at
+  }
+
+  const page = read("docs/reference/contract.md")
+  for (const label of labels) {
+    const section = new RegExp(`^## ${label}\\s*$([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m").exec(page)?.[1]?.trim() ?? ""
+    assert.notEqual(section, "", `docs/reference/contract.md's ## ${label} section says something`)
+  }
+
+  const site = parse(read("mkdocs.yml").replace(/!!python\/name:[^\s]+/g, '"python-name"')) as {
+    readonly nav?: unknown
+  }
+  assert.ok(pagesInNav(site.nav).includes("reference/contract.md"), "the nav links the contract page under Reference")
 })
 
 test("the MkDocs site is Material, lists every page and pins its requirements", () => {

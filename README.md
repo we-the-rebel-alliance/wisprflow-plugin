@@ -21,6 +21,26 @@ else.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
 
+## Contract
+
+- **For:** people and teams whose meetings Wispr Flow's Notetaker records, and the apps and automations that read
+  those meetings. It reads Notetaker meetings oldest first with an account-bound cursor, passes Wispr Flow's 16 MCP
+  tools through, and reports each alias's sign-in.
+- **Not for:** the plugin protocol, the host that loads it or another vendor's integration.
+  [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
+  and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
+  its vendor's API or MCP server. This repository is Wispr Flow's reads alone.
+- **Publishes:** the tag `v<version>` and its GitHub Release, carrying the packed npm tarball of
+  `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
+  The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
+  Nothing is published to npm.
+- **Consumes:** plugin-contract at `v0.0.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `f7f0e011f6c036766e721ead9d4d902587e04c44`; OpenCode's plugin API and SDK 2.4.1, pinned by version and `sha512`
+  integrity; and Wispr Flow's MCP server at `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which
+  carries no version pin.
+- **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
+  pins the release. `deploy` pins that release in its environments but does not run the plugin itself.
+
 ## Highlights
 
 - **Notetaker events.** A meeting arrives with its start, attendees, summary and share link, and a page carries a
@@ -52,7 +72,7 @@ Ask the agent to list your latest meetings, or call `status` to see every alias.
 |---|---|
 | Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md), [Configuration](docs/configuration.md) |
 | Guides | [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Troubleshooting](docs/guides/troubleshooting.md) |
-| Reference | [Capabilities](docs/capabilities.md), [Errors](docs/reference/errors.md), [Security](docs/reference/security.md) |
+| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Errors](docs/reference/errors.md), [Security](docs/reference/security.md) |
 | Development | [Architecture](docs/development/architecture.md), [Testing and checks](docs/development/testing.md), [Release](docs/development/release.md) |
 
 The declaration below is generated from the manifest.
