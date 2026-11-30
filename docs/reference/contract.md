@@ -30,8 +30,8 @@ Wispr Flow's reads for an OpenCode session alone.
 
 ## Publishes
 
-Each release is a tag `v<version>` on a `master` commit whose `ci` check passed, and the GitHub Release that the tag
-creates. The Release carries three files:
+Each release is a tag `v<version>` the owner pushes, naming the package's version. The release workflow runs the
+repository's check on the tagged commit before it creates the GitHub Release. The Release carries three files:
 
 | File | What it is |
 |---|---|
