@@ -21,7 +21,7 @@ share one. The plugin stores no credential and no meeting, and it has no write.
 It is not the plugin protocol, the host that loads it or another vendor's integration.
 
 [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
-and the fence. [OpenCode](https://github.com/sst/opencode) hosts and loads the plugin and owns sign-in, the MCP
+and the fence. [OpenCode](https://github.com/anomalyco/opencode) hosts and loads the plugin and owns sign-in, the MCP
 transport, permission prompts and limits. Each other provider's plugin holds its own integration with its vendor's API
 or MCP server.
 
