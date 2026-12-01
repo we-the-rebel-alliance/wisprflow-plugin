@@ -106,8 +106,8 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
 
 - `test/unit/meetings.test.ts` proves the page, the cursor, the windows, caps, secrets and the list snapshot.
 - `test/unit/provider.test.ts` proves one server and sign-in per alias, the owner, status signals and the failure mapping.
-- `test/unit/handlers.test.ts` drives the handler table and checks every page and snapshot with the contract's own
-  consumer check.
+- `test/unit/handlers.test.ts` drives the handler table, checks every page and snapshot with the contract's own
+  consumer check, and proves a status read writes one account event per state change and none when it repeats.
 - `test/unit/manifest.test.ts` proves all 19 methods, the two sources, the effects and the handler table.
 - `test/unit/skills.test.ts` proves the frontmatter checks and that a broken file fails with `OPTIONS_INVALID`.
 - `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.4.1 host and proves every shipped skill id
