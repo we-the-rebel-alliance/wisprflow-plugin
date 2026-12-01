@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2 (2026-12-01)
+
+- `status` writes `account.needs_sign_in` and `account.signed_out` for each alias, once per state change, through
+  plugin-contract v0.1.1's event envelope.
+- The Release's `SHA256SUMS` names each file by its bare name, so `sha256sum -c SHA256SUMS` works in the download
+  folder.
+- The test toolchain resolves `cross-spawn` 7.1.2, past GHSA-ghv9-86vm-4v8m; no shipped file changes.
+
 ## 0.0.1 (2026-12-01)
 
 - The README states the repository's contract and the install steps; no method, option or behaviour changes.
