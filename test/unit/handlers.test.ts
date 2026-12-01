@@ -1,18 +1,42 @@
 // The handler table through its real entry: status, probe and events_list, with the contract's own consumer check for
 // every page and snapshot, and the account, source and input refusals a caller can cause.
+import "../support/data-home.ts"
 import assert from "node:assert/strict"
+import { join } from "node:path"
 import { test } from "node:test"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import { findSource } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { OUTPUTS } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { acceptAnswer } from "@we-the-rebel-alliance/plugin-contract/read"
+import { createEventLog } from "@we-the-rebel-alliance/plugin-contract/telemetry"
+import { handlersFor } from "../../src/handlers/index.ts"
+import type { HandlerRuntime } from "../../src/handlers/index.ts"
 import { manifest } from "../../src/manifest.ts"
-import { fakeHost, run, runtimeFor } from "../support/handlers.ts"
+import { DATA_HOME } from "../support/data-home.ts"
+import { callFor, fakeHost, run, runtimeFor } from "../support/handlers.ts"
 
 const runtime = runtimeFor()
 const EVENTS_SOURCE = findSource(manifest, "wisprflow.meetings")
 const LIST_SOURCE = findSource(manifest, "wisprflow.meetings.list")
 if (EVENTS_SOURCE === undefined || LIST_SOURCE === undefined) throw new Error("the manifest declares no meetings sources")
+
+/** The log `register` and the account recorder share: the contract's default path, under the temporary data root. */
+const LOG = join(DATA_HOME, "opencode", "plugin-data", "wisprflow", "events.jsonl")
+
+/** The account events the log holds, as `type alias state`; the contract's own reader drops an invalid line. */
+function accountEvents(): string[] {
+  return createEventLog({ path: LOG })
+    .read()
+    .filter((event) => event.type.startsWith("account."))
+    .map((event) => `${event.type} ${String(event.data.account?.value)} ${String(event.data.state?.value)}`)
+}
+
+/** One registration's status handler: `register` holds one per method, so its recorder remembers each alias's last state. */
+function statusHandlerOf(handlerRuntime: HandlerRuntime) {
+  const handler = handlersFor(handlerRuntime).status
+  assert.ok(handler !== undefined, "the handlers carry status")
+  return handler
+}
 
 function codeOf(action: () => Promise<unknown>): Promise<string | undefined> {
   return action().then(
@@ -59,6 +83,46 @@ test("status is needs_sign_in when an alias has no sign-in, and error when an al
   const broken = (await run(failed, "status", {})) as Record<string, unknown>
   assert.equal(broken.state, "error")
   assert.ok(String(broken.nextStep).includes("personal"))
+})
+
+test("status writes one account event per state change, and none when the state repeats", async () => {
+  const signedIn = ["work", "personal"]
+  const status = statusHandlerOf(runtimeFor(fakeHost({ signedIn })))
+  const call = callFor("work")
+  const before = accountEvents().length
+
+  await status.run({}, call)
+  assert.deepEqual(accountEvents().slice(before), ["account.signed_in.v1 work ready", "account.signed_in.v1 personal ready"])
+
+  signedIn.pop() // the personal sign-in goes away
+  await status.run({}, call)
+  assert.deepEqual(accountEvents().slice(before), [
+    "account.signed_in.v1 work ready",
+    "account.signed_in.v1 personal ready",
+    "account.signed_out.v1 personal needs_sign_in",
+  ])
+
+  await status.run({}, call)
+  assert.equal(accountEvents().length, before + 3, "a state that repeats writes nothing")
+})
+
+test("status writes needs_sign_in for an account that never signed in, from the plugin's own source", async () => {
+  const status = statusHandlerOf(runtimeFor(fakeHost({ signedIn: [] })))
+  const before = accountEvents().length
+  await status.run({}, callFor("work"))
+  assert.deepEqual(accountEvents().slice(before), [
+    "account.needs_sign_in.v1 work needs_sign_in",
+    "account.needs_sign_in.v1 personal needs_sign_in",
+  ])
+  const written = createEventLog({ path: LOG })
+    .read()
+    .filter((event) => event.type.startsWith("account."))
+    .slice(before)
+  assert.ok(written.length > 0, "the run wrote its account events")
+  for (const event of written) {
+    assert.equal(event.source, "plugin://wisprflow/0.0.1/local")
+    assert.deepEqual(Object.keys(event.data).sort(), ["account", "state"], "an event carries the alias and the state, and no provider text")
+  }
 })
 
 test("probe answers the account's owner and no content", async () => {
