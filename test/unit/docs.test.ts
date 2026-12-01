@@ -245,6 +245,16 @@ test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a dow
   }
 })
 
+test("every install line pins the release the package names", () => {
+  const { version } = JSON.parse(read("package.json")) as { readonly version: string }
+  assert.equal(headings(read("CHANGELOG.md"))[0]?.split(" ")[0], version, "the CHANGELOG's newest section is not the package's version")
+  const pins = ["README.md", ...markdownPages("docs")].flatMap((file) =>
+    [...read(file).matchAll(/wisprflow-plugin#(v\d+\.\d+\.\d+)/g)].map((match) => ({ file, pin: match[1] ?? "" })),
+  )
+  assert.ok(pins.length >= 4, "the README and the getting-started pages pin no release tag")
+  for (const { file, pin } of pins) assert.equal(pin, `v${version}`, `${file} pins ${pin}, not v${version}`)
+})
+
 test("every relative link in the README and docs resolves", () => {
   for (const file of ["README.md", ...markdownPages("docs")]) {
     for (const link of relativeLinks(read(file))) {

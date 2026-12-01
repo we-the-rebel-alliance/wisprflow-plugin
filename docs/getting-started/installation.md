@@ -9,14 +9,14 @@
 ## Install
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.1
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.2
 ```
 
 Or add the package to `opencode.json(c)`:
 
 ```json
 {
-  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.1" }]
+  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.2" }]
 }
 ```
 
