@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.1 (2026-12-01)
+
+Documentation and CI only: the README and the docs site state the repository's contract and the install steps, and no
+method, option or behaviour changes.
+
 ## 0.0.0 (2026-11-25)
 
 - The first release on plugin-contract v0: `Plugin.define`, `assertHost` and one `register` call.
