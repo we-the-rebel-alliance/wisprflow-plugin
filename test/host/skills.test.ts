@@ -1,6 +1,7 @@
 // The shipped bundle in the real embedded OpenCode 2.4.1 host: every `skills/<name>/SKILL.md` the package ships is
 // registered after the plugin loads, and the doors the last pre-4b release gave a user are still there (the plugin tools,
 // the default access rules on every built-in agent, and the status method over RPC). Run by `npm run test:host`.
+import "../support/data-home.ts"
 import { ROOT } from "./isolate.ts"
 import assert from "node:assert/strict"
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"

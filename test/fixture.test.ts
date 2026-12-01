@@ -1,5 +1,6 @@
 // The recording and the handlers agree: every recorded page, snapshot, probe, refusal and status is what the plugin
 // answers today, so the fixture cannot drift from the code the conformance kit runs.
+import "./support/data-home.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"

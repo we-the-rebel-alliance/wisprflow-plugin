@@ -92,7 +92,7 @@ export function runtimeFor(host: FakeHost = fakeHost(), overrides: Partial<Handl
 }
 
 /** The call context a handler sees, as `register` builds it. */
-function callFor(account: string, unguardedAgents: () => Promise<UnguardedAgentsResult> = async () => ({ ok: true, agents: [] })): MethodCall {
+export function callFor(account: string, unguardedAgents: () => Promise<UnguardedAgentsResult> = async () => ({ ok: true, agents: [] })): MethodCall {
   return {
     sessionID: "ses_test",
     agent: "build",
