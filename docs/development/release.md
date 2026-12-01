@@ -16,11 +16,14 @@ The command requires `package.json` and `CHANGELOG.md` to be ready, runs the che
 
 ## What CI publishes
 
-The `release` workflow runs on the tag, checks the version, packs the release files and creates the GitHub Release with:
+The `release` workflow runs on the tag, checks the version, packs the release files, checks them against `SHA256SUMS`
+and creates the GitHub Release with:
 
 - the npm tarball;
 - `conformance.json`, from `npx plugin-kit check --json`;
 - `SHA256SUMS`, over the tarball and the conformance report.
+
+Each sum names its file by bare name, so `sha256sum -c SHA256SUMS` passes in a folder a person downloads too.
 
 There is no npm publish. A consumer installs the tag:
 
