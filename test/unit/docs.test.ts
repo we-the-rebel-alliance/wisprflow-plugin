@@ -2,18 +2,7 @@
 // and the Pages deploy, the Release's files against SHA256SUMS, every relative link, and no legacy word. A change that
 // breaks one of them fails here before CI builds the site.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -60,10 +49,17 @@ const LEGACY = [
 
 interface Job {
   readonly "runs-on"?: string
+  readonly uses?: string
+  readonly with?: Readonly<Record<string, unknown>>
+  readonly permissions?: Readonly<Record<string, string>>
   readonly needs?: string | readonly string[]
   readonly if?: string
   readonly steps?: readonly { readonly run?: string; readonly uses?: string }[]
 }
+
+/** The organisation's reusable workflows, and the commit this repository reviewed. */
+const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows"
+const PIN = "494b0603415be54b4028b4c33e4f64b1a3d98266"
 
 function headings(markdown: string): string[] {
   return [...markdown.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]?.trim() ?? "")
@@ -96,25 +92,6 @@ function markdownPages(directory: string): string[] {
 
 function prose(text: string): string {
   return text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "").replace(/<!--[\s\S]*?-->/g, "")
-}
-
-/** The `run` scripts of a workflow's steps, in order across its jobs. */
-function stepScripts(path: string): string[] {
-  const workflow = parse(read(path)) as { readonly jobs?: Record<string, Job> }
-  return Object.values(workflow.jobs ?? {}).flatMap((job) =>
-    (job.steps ?? []).map((step) => (typeof step.run === "string" ? step.run : "")),
-  )
-}
-
-/** The first step script and trimmed line that match the pattern, with the script's place in the workflow. */
-function findLine(path: string, pattern: RegExp): { readonly at: number; readonly line: string } | undefined {
-  const scripts = stepScripts(path)
-  for (const [at, script] of scripts.entries()) {
-    for (const line of script.split("\n")) {
-      if (pattern.test(line.trim())) return { at, line: line.trim() }
-    }
-  }
-  return undefined
 }
 
 function relativeLinks(markdown: string): string[] {
@@ -182,67 +159,57 @@ test("the MkDocs site is Material, lists every page and pins its requirements", 
   assert.deepEqual(requirements.filter((line) => !line.includes("==")), [])
 })
 
-test("the docs job builds the site and ci fails closed when it does not", () => {
-  const workflow = parse(read(".github/workflows/ci.yml")) as { readonly jobs?: Record<string, Job> }
-  const docs = workflow.jobs?.docs
-  assert.ok(docs !== undefined)
-  assert.equal(docs["runs-on"], "boxd-public")
-  assert.ok(docs.steps?.some((step) => step.run?.includes("mkdocs build --strict")))
+test("the reusable plugin CI carries the gate, and a top-level ci job keeps the required check's name", () => {
+  const text = read(".github/workflows/ci.yml")
+  const workflow = parse(text) as {
+    readonly on?: Readonly<Record<string, unknown>>
+    readonly concurrency?: { readonly group?: string; readonly "cancel-in-progress"?: string }
+    readonly jobs?: Readonly<Record<string, Job>>
+  }
+  assert.deepEqual(Object.keys(workflow.on ?? {}).sort(), ["merge_group", "pull_request", "push"])
+  assert.match(workflow.concurrency?.group ?? "", /^ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}$/)
+  assert.match(workflow.concurrency?.["cancel-in-progress"] ?? "", /^\$\{\{ github\.ref != 'refs\/heads\/master' \}\}$/)
+
+  const plugin = workflow.jobs?.plugin
+  assert.ok(plugin !== undefined, "the calling job is named plugin, never ci: a called workflow reports plugin / ci")
+  assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${PIN}`)
+  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true })
+  assert.equal(plugin["runs-on"], undefined, "a called workflow's runner comes from its with")
+
+  const pack = workflow.jobs?.pack
+  assert.ok(pack !== undefined, "the pack test is not in the reusable check, so it stays a job of its own")
+  assert.ok(pack.steps?.some((step) => step.run === "npm run test:pack"), "the pack job runs npm run test:pack")
+
   const ci = workflow.jobs?.ci
   assert.ok(ci !== undefined)
-  assert.equal(ci.needs, "docs")
-  assert.match(ci.if ?? "", /^\$\{\{ !cancelled\(\) \}\}$/)
+  assert.equal(ci.if, "always()")
+  assert.deepEqual(ci.needs, ["plugin", "pack"])
   const gate = ci.steps?.[0]?.run ?? ""
-  assert.match(
-    gate,
-    /if \[ "\$\{\{ needs\.docs\.result \}\}" != "success" \]; then\n\s*.*\n\s*exit 1/,
-    "the first step compares the docs result and exits 1 unless it succeeded",
-  )
+  assert.match(gate, /for result in \$RESULTS; do/, "the gate compares every needed job's result")
+  assert.match(gate, /if \[ "\$result" != "success" \]; then/, "the gate fails on any result that is not success")
+  assert.match(gate, /exit 1/)
 })
 
-test("the Pages deploy is held to a push to master", () => {
-  const workflow = parse(read(".github/workflows/docs.yml")) as { readonly jobs?: Record<string, Job> }
-  const deploy = workflow.jobs?.deploy
-  assert.ok(deploy !== undefined)
-  assert.equal(deploy["runs-on"], "boxd-public")
-  assert.equal(deploy.if, "github.event_name == 'push' && github.ref == 'refs/heads/master'")
-  assert.ok(deploy.steps?.some((step) => step.uses?.startsWith("actions/deploy-pages@")))
+test("the docs workflow publishes through the reusable Pages workflow", () => {
+  const workflow = parse(read(".github/workflows/docs.yml")) as { readonly jobs?: Readonly<Record<string, Job>> }
+  const pages = workflow.jobs?.pages
+  assert.ok(pages !== undefined)
+  assert.equal(pages.uses, `${REUSABLE}/reusable-docs-publish.yml@${PIN}`)
+  assert.deepEqual(pages.with, { runner: "boxd-public" })
+  assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
 })
 
-test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {
-  const write = findLine(".github/workflows/release.yml", /sha256sum\b.*> .*SHA256SUMS\)?$/)
-  assert.ok(write !== undefined, "release.yml writes no SHA256SUMS")
-  assert.equal(
-    write.line,
-    "(cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)",
-    "release.yml writes SHA256SUMS with a folder in each name",
-  )
-  const check = findLine(".github/workflows/release.yml", /sha256sum -c SHA256SUMS\)?$/)
-  assert.ok(check !== undefined, "release.yml does not check SHA256SUMS")
-  assert.equal(check.line, "(cd release && sha256sum -c SHA256SUMS)", "release.yml checks SHA256SUMS somewhere else")
-  assert.ok(check.at > write.at, "release.yml checks SHA256SUMS before it writes them")
-
-  const directory = mkdtempSync(join(tmpdir(), "release-sums-"))
-  const download = mkdtempSync(join(tmpdir(), "release-download-"))
-  try {
-    mkdirSync(join(directory, "release"))
-    writeFileSync(join(directory, "release", "wisprflow-plugin-0.0.0.tgz"), "the tarball")
-    writeFileSync(join(directory, "release", "conformance.json"), "{}\n")
-    execFileSync("bash", ["-c", `set -euo pipefail\n${write.line}\n${check.line}`], { cwd: directory, stdio: "pipe" })
-    const sums = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").trim().split("\n")
-    assert.equal(sums.length, 2, "SHA256SUMS does not name both release files")
-    for (const line of sums) {
-      const name = line.split(/\s+/).slice(1).join(" ")
-      assert.match(name, /^\.\/[^/]+$/, `SHA256SUMS names ${name}, not a file beside it`)
-    }
-    for (const file of ["wisprflow-plugin-0.0.0.tgz", "conformance.json", "SHA256SUMS"]) {
-      copyFileSync(join(directory, "release", file), join(download, file))
-    }
-    execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: download, stdio: "pipe" })
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-    rmSync(download, { recursive: true, force: true })
+test("the Release calls the reusable release workflow with contents: write", () => {
+  const workflow = parse(read(".github/workflows/release.yml")) as {
+    readonly on?: Readonly<Record<string, unknown>>
+    readonly jobs?: Readonly<Record<string, Job>>
   }
+  assert.deepEqual(Object.keys(workflow.on ?? {}), ["push"])
+  const release = workflow.jobs?.release
+  assert.ok(release !== undefined)
+  assert.equal(release.uses, `${REUSABLE}/reusable-plugin-release.yml@${PIN}`)
+  assert.deepEqual(release.with, { runner: "boxd-public" })
+  assert.deepEqual(release.permissions, { contents: "write" })
 })
 
 test("every install line pins the release the package names", () => {
@@ -269,7 +236,6 @@ test("no legacy word appears in the repository's reading surface", () => {
     "README.md",
     "AGENTS.md",
     "CONTRIBUTING.md",
-    "SECURITY.md",
     "mkdocs.yml",
     "package.json",
     ...markdownPages("docs"),

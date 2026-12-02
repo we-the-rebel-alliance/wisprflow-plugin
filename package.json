@@ -1,7 +1,8 @@
 {
   "name": "@we-the-rebel-alliance/wisprflow-plugin",
-  "version": "0.0.2",
-  "description": "OpenCode plugin for Wispr Flow: Notetaker meetings, transcripts, summaries, Scratchpad notes and its calendar.",
+  "version": "0.0.9",
+  "private": true,
+  "description": "OpenCode plugin for Wispr Flow: Notetaker meetings, transcripts, summaries, Scratchpad notes and its calendar",
   "keywords": [
     "opencode",
     "opencode-plugin",
@@ -303,7 +304,7 @@
     "@opencode/plugin": "2.4.1",
     "@opencode/sdk": "2.4.1",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "github:we-the-rebel-alliance/plugin-contract#v0.1.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.1.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
