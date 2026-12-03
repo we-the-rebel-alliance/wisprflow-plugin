@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.9 (2026-12-02)
+
+- CI calls `we-the-rebel-alliance/.github`'s reusable plugin workflow, pinned at the reviewed commit, so `merge_group:`
+  and actionlint join the gate. The calling job is `plugin`, because a called workflow's checks report as
+  `plugin / check`, and a top-level `ci` job keeps the required check's name. The pack test stays its own job, which
+  `ci` needs too.
+- The release and docs workflows call that repository's reusable workflows, so a Release carries bare-name
+  `SHA256SUMS` over the committed `dist/`, and Pages deploys with the actions the reusable workflow pins.
+- `package-lock.json` fetches plugin-contract over `git+https://`, so a runner needs no ssh key and no `insteadOf`
+  rewrite.
+- `package.json` is `private`, its description fits the house style with no trailing full stop, and the version is
+  0.0.9, past the `v0.0.8` tag.
+- The organisation's duplicated defaults leave the repository: the issue and pull request forms and `SECURITY.md` live
+  once in `we-the-rebel-alliance/.github`.
+- The `AGENTS.md` and `CONTRIBUTING.md` links point at plugin-contract's `docs/reference/`.
+
 ## 0.0.2 (2026-12-01)
 
 - `status` writes `account.needs_sign_in` and `account.signed_out` for each alias, once per state change, through

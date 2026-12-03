@@ -56,3 +56,17 @@ test("the manifest holds every cross-spawn at 7.1.2, because a dependency pins 7
   const manifest = read("package.json") as Manifest
   assert.equal(manifest.overrides?.["cross-spawn"], "7.1.2")
 })
+
+// A runner has no ssh key: the contract is a public repository, and its dependency must fetch over https, with no
+// `insteadOf` rewrite in a workflow or an npm configuration.
+test("the lockfile resolves plugin-contract over https, so a runner needs no ssh key", () => {
+  const lockfile = readFileSync(join(root, "package-lock.json"), "utf8")
+  assert.doesNotMatch(lockfile, /git\+ssh:\/\//)
+  const manifest = read("package.json") as {
+    readonly devDependencies?: Readonly<Record<string, string>>
+  }
+  assert.match(
+    manifest.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? "",
+    /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+$/,
+  )
+})

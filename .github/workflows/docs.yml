@@ -1,7 +1,11 @@
-name: Docs
+name: docs
 
-# Publish the MkDocs site to GitHub Pages on a push to master. The deploy job carries the condition, so a pull request
-# or a manual run from another branch builds and stops.
+# Builds this site with the organisation's reusable docs workflow, pinned at the commit this repository reviewed, and
+# publishes it to GitHub Pages on a push to master. The reusable workflow carries the deploy condition, so a manual run
+# from another branch builds the site and stops.
+#
+# The calling job grants `contents: read` beside the Pages permissions, so the called workflow keeps the repository read
+# its checkout declares. Turning Pages on is a repository setting: the master does it.
 
 on:
   push:
@@ -12,44 +16,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  build:
-    name: build
-    runs-on: boxd-public
-    timeout-minutes: 20
+  pages:
+    name: pages
     permissions:
       contents: read
       pages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build MkDocs site
-        run: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt && .venv/bin/mkdocs build --strict
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: site
-
-  deploy:
-    name: deploy
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: boxd-public
-    timeout-minutes: 20
-    permissions:
-      pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    with:
+      runner: boxd-public
