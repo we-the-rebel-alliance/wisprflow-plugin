@@ -2,8 +2,9 @@
 
 CI calls the organisation's reusable plugin workflow on the `boxd-public` runner. Its `check` job runs the plugin's
 checks, `docs` builds this site with `mkdocs build --strict`, `actionlint` lints every workflow and `install` installs
-the pushed commit in OpenCode. A `pack` job runs `npm run test:pack`, and the required status check, `ci`, needs them
-all.
+the pushed commit in OpenCode. A `pack` job runs `npm run test:pack`, a `docs` job proves the built site carries its own
+OpenMono and Inter faces and asks no font host, and a `brand` job runs the brand guard. The required status check, `ci`,
+needs them all.
 
 ## Locally
 
@@ -18,12 +19,13 @@ python3 -m venv .venv
 `npm run check` runs, in order:
 
 1. `biome check .` for lint;
-2. `tsc -p tsconfig.json` for the type check;
-3. `npm run bundle`, which rebuilds the committed `dist/index.js`;
-4. `npm test`, the unit, host and fixture tests;
-5. `npm run test:pack`, which installs the packed tarball and starts OpenCode 2.4.1 with it;
-6. `plugin-kit check`, the T0, T1 and forbidden-pattern gate;
-7. `plugin-kit docs --check`, which fails when a generated section drifts from the manifest.
+2. `npm run check:brand`, which refuses another product's name in any tracked text file;
+3. `tsc -p tsconfig.json` for the type check;
+4. `npm run bundle`, which rebuilds the committed `dist/index.js`;
+5. `npm test`, the unit, host and fixture tests;
+6. `npm run test:pack`, which installs the packed tarball and starts OpenCode 2.4.1 with it;
+7. `plugin-kit check`, the T0, T1 and forbidden-pattern gate;
+8. `plugin-kit docs --check`, which fails when a generated section drifts from the manifest.
 
 CI also runs `npm run bundle && git diff --exit-code dist/` and fails when the committed bundle is stale.
 

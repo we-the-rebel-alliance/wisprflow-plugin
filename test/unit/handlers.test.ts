@@ -48,7 +48,7 @@ function codeOf(action: () => Promise<unknown>): Promise<string | undefined> {
 test("status names the plugin, its host, both accounts and no unguarded agent", async () => {
   const answer = (await run(runtime, "status", {})) as Record<string, unknown>
   assert.equal(answer.name, "wisprflow")
-  assert.equal(answer.version, "0.0.9")
+  assert.equal(answer.version, "0.0.0")
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
   assert.deepEqual(answer.host, { version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] })
@@ -120,7 +120,7 @@ test("status writes needs_sign_in for an account that never signed in, from the 
     .slice(before)
   assert.ok(written.length > 0, "the run wrote its account events")
   for (const event of written) {
-    assert.equal(event.source, "plugin://wisprflow/0.0.9/local")
+    assert.equal(event.source, "plugin://wisprflow/0.0.0/local")
     assert.deepEqual(Object.keys(event.data).sort(), ["account", "state"], "an event carries the alias and the state, and no provider text")
   }
 })

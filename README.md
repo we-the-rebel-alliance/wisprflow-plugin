@@ -59,7 +59,7 @@ else.
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0
 opencode mcp auth wisprflow
 ```
 
@@ -156,11 +156,12 @@ python3 -m venv .venv
 .venv/bin/mkdocs build --strict
 ```
 
-`npm run check` runs Biome, the type check, the bundle, the unit, host and fixture tests, the pack test,
-`plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow, pinned at the
-commit this repository reviewed: `check` runs the same steps, `docs` builds this site, `actionlint` lints every
-workflow and `install` installs the pushed commit in OpenCode. A `pack` job runs the packed tarball, and the required
-`ci` job needs them all. [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
+`npm run check` runs Biome, the brand guard, the type check, the bundle, the unit, host and fixture tests, the pack
+test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow, pinned at
+the commit this repository reviewed: `check` runs the same steps, `docs` builds this site, `actionlint` lints every
+workflow and `install` installs the pushed commit in OpenCode. A `pack` job runs the packed tarball, a `docs` job proves
+the built site carries its own faces, and a `brand` job runs the brand guard. The required `ci` job needs them all.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
 
 ## Release
 

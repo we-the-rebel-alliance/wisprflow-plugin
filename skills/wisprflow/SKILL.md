@@ -42,10 +42,10 @@ Every other read runs at every level. The plugin writes nothing.
 
 ## Errors
 
-- `NEEDS_SIGN_IN` — sign the alias's MCP server in through OpenCode, then read again.
-- `ACCOUNT_REQUIRED` — pass `account` with one of the aliases.
-- `ACCOUNT_UNKNOWN` — use an alias the plugin serves.
-- `CURSOR_INVALID` — start again without the cursor; never reuse another account's cursor.
-- `ACCOUNT_MISMATCH` — the cursor belongs to another sign-in; start again with `since`.
-- `SOURCE_UNKNOWN` — this plugin has one events source, `wisprflow`; omit `source`.
-- `UNAVAILABLE` — the MCP server is not connected; read `tools.wisprflow.status` for its next step.
+- `NEEDS_SIGN_IN`: sign the alias's MCP server in through OpenCode, then read again.
+- `ACCOUNT_REQUIRED`: pass `account` with one of the aliases.
+- `ACCOUNT_UNKNOWN`: use an alias the plugin serves.
+- `CURSOR_INVALID`: start again without the cursor; never reuse another account's cursor.
+- `ACCOUNT_MISMATCH`: the cursor belongs to another sign-in; start again with `since`.
+- `SOURCE_UNKNOWN`: this plugin has one events source, `wisprflow`; omit `source`.
+- `UNAVAILABLE`: the MCP server is not connected; read `tools.wisprflow.status` for its next step.

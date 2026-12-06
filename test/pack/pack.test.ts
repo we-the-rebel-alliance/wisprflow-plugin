@@ -188,7 +188,7 @@ test("the packed tarball installs and starts in OpenCode 2.4.1", { timeout: 300_
     assert.equal(status.ok, true, JSON.stringify(status.body))
     const output = status.body.output as Record<string, unknown>
     assert.equal(output.name, "wisprflow")
-    assert.equal(output.version, "0.0.9")
+    assert.equal(output.version, "0.0.0")
     assert.deepEqual(output.host, { version: VERSION, range: ">=2.4.1 <2.5.0", tested: [VERSION] })
     assert.deepEqual((output.accounts as { alias: string }[]).map((account) => account.alias), ["default"])
     assert.ok(["needs_sign_in", "error"].includes(String(output.state)))
