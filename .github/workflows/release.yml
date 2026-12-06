@@ -6,8 +6,9 @@ name: Release
 # what that tag installs, with no build.
 #
 # The reusable workflow checks that the tag is on the default branch and names package.json's version, packs the
-# committed files, writes `SHA256SUMS` with each file's bare name, checks the files against it, and creates a
-# non-draft Release. Only the owner decides a release; an agent never pushes a tag on its own.
+# committed files, writes `SHA256SUMS` with each file's bare name, verifies it with `sha256sum -c SHA256SUMS` in the
+# download folder, and creates a non-draft Release. Only the owner decides a release; an agent never pushes a tag on
+# its own.
 
 on:
   push:

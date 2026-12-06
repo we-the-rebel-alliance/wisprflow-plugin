@@ -404,7 +404,7 @@
     "emitted": [],
     "status": {
       "name": "wisprflow",
-      "version": "0.0.9",
+      "version": "0.0.0",
       "host": {
         "version": "2.4.1",
         "range": ">=2.4.1 <2.5.0",

@@ -2,6 +2,7 @@
 // and the Pages deploy, the Release's files against SHA256SUMS, every relative link, and no legacy word. A change that
 // breaks one of them fails here before CI builds the site.
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { test } from "node:test"
@@ -180,27 +181,45 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
   assert.ok(pack !== undefined, "the pack test is not in the reusable check, so it stays a job of its own")
   assert.ok(pack.steps?.some((step) => step.run === "npm run test:pack"), "the pack job runs npm run test:pack")
 
+  const docs = workflow.jobs?.docs
+  assert.ok(docs !== undefined, "the docs job builds the site where the standard's check reads it")
+  assert.equal(docs["runs-on"], "boxd-public")
+  assert.ok(docs.steps?.some((step) => step.run?.includes("mkdocs build --strict")), "the docs job builds with --strict")
+
+  const brand = workflow.jobs?.brand
+  assert.ok(brand !== undefined, "the brand job is a job of its own")
+  assert.equal(brand["runs-on"], "boxd-public")
+  assert.ok(brand.steps?.some((step) => step.run === "npm run check:brand"), "the brand job runs the brand guard")
+
   const ci = workflow.jobs?.ci
   assert.ok(ci !== undefined)
   assert.equal(ci.if, "always()")
-  assert.deepEqual(ci.needs, ["plugin", "pack"])
+  assert.deepEqual(ci.needs, ["plugin", "pack", "docs", "brand"])
   const gate = ci.steps?.[0]?.run ?? ""
   assert.match(gate, /for result in \$RESULTS; do/, "the gate compares every needed job's result")
   assert.match(gate, /if \[ "\$result" != "success" \]; then/, "the gate fails on any result that is not success")
   assert.match(gate, /exit 1/)
 })
 
-test("the docs workflow publishes through the reusable Pages workflow", () => {
+test("the docs workflow builds the site and publishes it to Pages only from master", () => {
   const workflow = parse(read(".github/workflows/docs.yml")) as { readonly jobs?: Readonly<Record<string, Job>> }
-  const pages = workflow.jobs?.pages
-  assert.ok(pages !== undefined)
-  assert.equal(pages.uses, `${REUSABLE}/reusable-docs-publish.yml@${PIN}`)
-  assert.deepEqual(pages.with, { runner: "boxd-public" })
-  assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
+  const build = workflow.jobs?.build
+  assert.ok(build !== undefined)
+  assert.equal(build["runs-on"], "boxd-public")
+  assert.ok(build.steps?.some((step) => step.run === "mkdocs build --strict"), "the build job runs mkdocs with --strict")
+  assert.ok(build.steps?.some((step) => step.uses === "actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d"))
+  assert.ok(build.steps?.some((step) => step.uses === "actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9"))
+
+  const deploy = workflow.jobs?.deploy
+  assert.ok(deploy !== undefined)
+  assert.equal(deploy.if, "github.event_name == 'push' && github.ref == 'refs/heads/master'")
+  assert.equal(deploy.needs, "build")
+  assert.ok(deploy.steps?.some((step) => step.uses === "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346"))
 })
 
-test("the Release calls the reusable release workflow with contents: write", () => {
-  const workflow = parse(read(".github/workflows/release.yml")) as {
+test("the Release calls the reusable release workflow with contents: write, and names its bare sums", () => {
+  const text = read(".github/workflows/release.yml")
+  const workflow = parse(text) as {
     readonly on?: Readonly<Record<string, unknown>>
     readonly jobs?: Readonly<Record<string, Job>>
   }
@@ -210,6 +229,43 @@ test("the Release calls the reusable release workflow with contents: write", () 
   assert.equal(release.uses, `${REUSABLE}/reusable-plugin-release.yml@${PIN}`)
   assert.deepEqual(release.with, { runner: "boxd-public" })
   assert.deepEqual(release.permissions, { contents: "write" })
+  assert.match(text, /sha256sum -c SHA256SUMS/, "the release names the bare-filename check the reusable workflow runs")
+  assert.doesNotMatch(text, /gh release create/, "no hand-written release job remains")
+})
+
+const FONTS: Readonly<Record<string, string>> = {
+  "docs/fonts/openmono/OpenMono-Regular.woff2": "ad22946d643f79cd1e25e2df49f69b129ea9f720bdb9fb8019c1fa6a42894aa1",
+  "docs/fonts/openmono/OpenMono-Italic.woff2": "d990e6fe61dcd5778e145165e3c2e8c413b4bcb042762ccaab85a150b26bf25d",
+  "docs/fonts/openmono/OpenMono-SemiBold.woff2": "a1cd79ec9f6224e1bf867b9fb4af90360556ed81b35a60e73e4550a35c7efbfb",
+  "docs/fonts/openmono/OpenMono-Bold.woff2": "7d1023ccfa1a01bf78d41198f9b34eccb872a89811812bbbfb9b63a67c9ad575",
+  "docs/fonts/inter/InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
+  "docs/fonts/inter/InterVariable-Italic.woff2": "e564f652916db6c139570fefb9524a77c4d48f30c92928de9db19b6b5c7a262a",
+}
+
+test("the site sets code in OpenMono and text in Inter, self-hosted and pinned", () => {
+  const site = parse(read("mkdocs.yml").replace(/!!python\/name:[^\s]+/g, '"python-name"')) as {
+    readonly theme?: { readonly font?: boolean }
+  }
+  assert.equal(site.theme?.font, false, "the theme's own font loader is off")
+
+  for (const [file, pin] of Object.entries(FONTS)) {
+    assert.ok(existsSync(join(root, file)), `${file} exists`)
+    assert.equal(createHash("sha256").update(readFileSync(join(root, file))).digest("hex"), pin, `${file} matches its pin`)
+  }
+  for (const directory of ["openmono", "inter"]) {
+    assert.ok(existsSync(join(root, `docs/fonts/${directory}/OFL.txt`)), `docs/fonts/${directory}/OFL.txt exists`)
+    assert.ok(existsSync(join(root, `docs/fonts/${directory}/ATTRIBUTION.md`)), `docs/fonts/${directory}/ATTRIBUTION.md exists`)
+  }
+
+  const css = read("docs/stylesheets/extra.css")
+  assert.match(css, /--md-code-font: "OpenMono"/)
+  assert.match(css, /--md-text-font: "Inter"/)
+  for (const file of Object.keys(FONTS)) {
+    const face = file.split("/").pop() ?? ""
+    const directory = file.split("/").at(-2) ?? ""
+    assert.ok(css.includes(`url("../fonts/${directory}/${face}")`), `${face} has an @font-face from its own directory`)
+  }
+  assert.doesNotMatch(css, /fonts\.googleapis\.com|fonts\.gstatic\.com/)
 })
 
 test("every install line pins the release the package names", () => {

@@ -29,7 +29,8 @@ access rule are known. It writes nothing.
 | `npm ci --ignore-scripts` | installs the dev tooling only; there are no runtime dependencies |
 | `npm run lint` | Biome's recommended rules over the repository |
 | `npm run bundle` | rebuilds the committed `dist/index.js` with esbuild |
-| `npm run check` | lint, typecheck, bundle, the unit, host and fixture tests, the pack test, `plugin-kit check`, `plugin-kit docs --check` |
+| `npm run check` | lint, the brand guard, typecheck, bundle, the unit, host and fixture tests, the pack test, `plugin-kit check`, `plugin-kit docs --check` |
+| `npm run check:brand` | refuses another product's name in any tracked text file |
 | `npm run test:host` | rebuilds `dist/index.js` and runs the host tests in the embedded OpenCode 2.4.1 host |
 | `npx plugin-kit check` | the conformance gate: T0, T1, docs, forbidden patterns, no bundled kit |
 | `npm run docs` | regenerates the generated doc sections from the manifest |

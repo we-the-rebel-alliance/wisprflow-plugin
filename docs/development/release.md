@@ -16,8 +16,10 @@ The command requires `package.json` and `CHANGELOG.md` to be ready, runs the che
 
 ## What CI publishes
 
-The `release` workflow runs on the tag, checks the version, packs the release files, checks them against `SHA256SUMS`
-and creates the GitHub Release with:
+The `release` workflow calls the organisation's reusable plugin release at the commit this repository reviewed, with
+`contents: write` and the public runner. It runs on the tag, checks that the tag names the package version, packs the
+release files, writes `SHA256SUMS` with each file's bare name, verifies it with `sha256sum -c SHA256SUMS`, and creates a
+non-draft GitHub Release with:
 
 - the npm tarball;
 - `conformance.json`, from `npx plugin-kit check --json`;

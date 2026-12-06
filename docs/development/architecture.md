@@ -12,7 +12,7 @@
 | Provider client | `src/provider/client.ts` | the one vendor URL, the alias's server and tool, the sign-in, the error mapping |
 | Meetings | `src/provider/meetings.ts` | the page, the cursor, the windows, the cap handling and the list snapshot |
 
-The entry is deliberately thin. `register` from the contract wires doors 1–3: one agent tool per method in the
+The entry is deliberately thin. `register` from the contract wires doors 1 to 3: one agent tool per method in the
 `wisprflow` namespace, the same tools in Code Mode, one RPC registration under `wisprflow`, the permission assertions on
 `<alias>:<operation>`, and the access rules inserted into every agent. This repository never calls `ctx.tool`,
 `ctx.rpc` or `ctx.permission` itself. Skills are the exception the contract does not cover: `src/skills.ts` adds them

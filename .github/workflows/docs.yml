@@ -1,28 +1,65 @@
 name: docs
 
-# Builds this site with the organisation's reusable docs workflow, pinned at the commit this repository reviewed, and
-# publishes it to GitHub Pages on a push to master. The reusable workflow carries the deploy condition, so a manual run
-# from another branch builds the site and stops.
+# The `ci` workflow's `docs` job builds the site with `mkdocs build --strict` on every pull request. This workflow
+# publishes that site to GitHub Pages on a push to master. Turning Pages on is a repository setting, and the master's.
 #
-# The calling job grants `contents: read` beside the Pages permissions, so the called workflow keeps the repository read
-# its checkout declares. Turning Pages on is a repository setting: the master does it.
+# Public repository: the jobs run on the org's `boxd-public` runner, named directly.
 
 on:
   push:
     branches:
       - master
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  pages:
-    name: pages
+  build:
+    name: build
+    runs-on: boxd-public
+    timeout-minutes: 15
     permissions:
       contents: read
       pages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the docs dependencies
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install -r docs/requirements.txt
+          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
+      - name: Build the site
+        run: mkdocs build --strict
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    name: deploy
+    runs-on: boxd-public
+    timeout-minutes: 15
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      pages: write
       id-token: write
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
-    with:
-      runner: boxd-public
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
