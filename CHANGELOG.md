@@ -14,6 +14,9 @@ checks and the site move onto the organisation's standard.
   licences and SHA-256 pins. The theme's own font loader is off, so no page asks a font host.
 - The brand guard reads every tracked text file and refuses another product's name. The repository names only its own
   product and its vendor.
+- The plugin declares no action, so its manifest is unchanged, and the contract pin moves to `plugin-contract` v0.4.0
+  with the action metadata and release checks. `package.json`, the lockfile and the contract pages name the tag and
+  commit `842ab9885458dc39c6264066802e19542062bbd2`.
 - `status` and `probe` answer per alias, and `probe` names the signed-in owner, marked `verified: false`.
 - The `wisprflow.meetings` events source lists Notetaker meetings oldest first, with a cursor bound to the account,
   the two-hour settle, the 30-day plan window, cap splitting, gaps, the late-meeting look-back and secret refusal.
