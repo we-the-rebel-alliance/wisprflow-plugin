@@ -19,7 +19,7 @@ python3 -m venv .venv
 `npm run check` runs, in order:
 
 1. `biome check .` for lint;
-2. `npm run check:brand`, which refuses another product's name in any tracked text file;
+2. `npm run check:brand`, which refuses another product's name in any tracked text file, the committed bundle included;
 3. `tsc -p tsconfig.json` for the type check;
 4. `npm run bundle`, which rebuilds the committed `dist/index.js`;
 5. `npm test`, the unit, host and fixture tests;
@@ -28,6 +28,14 @@ python3 -m venv .venv
 8. `plugin-kit docs --check`, which fails when a generated section drifts from the manifest.
 
 CI also runs `npm run bundle && git diff --exit-code dist/` and fails when the committed bundle is stale.
+
+## The RPC host test
+
+`test/host/rpc.test.ts` drives `events_list` through OpenCode 2.4.1's real RPC door with the synthetic account the
+unit tests use, and proves that a populated page crosses the door. The page schema carries `pattern` keywords, and
+OpenCode 2.4.1 refuses to encode an RPC answer against a schema it does not trust; `plugin-contract` v0.4.1 attaches
+the Standard Schema validator to every RPC output schema, so the page is accepted. Below v0.4.1 the same call fails
+with `rpc.invalid_output` at the page schema's first `pattern`.
 
 ## The manifest first
 

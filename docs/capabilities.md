@@ -7,8 +7,8 @@ Every method, source, action and bus event the manifest declares.
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | — |
-| `probe` | read | optional | — |
+| `status` | read | none | none |
+| `probe` | read | optional | none |
 | `events_list` | read | optional | `search_meetings` |
 | `mcp:get_calendar_event` | read | none | `get_calendar_event` |
 | `mcp:get_meeting` | read | none | `get_meeting` |

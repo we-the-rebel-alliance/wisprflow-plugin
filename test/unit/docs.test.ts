@@ -268,6 +268,32 @@ test("the site sets code in OpenMono and text in Inter, self-hosted and pinned",
   assert.doesNotMatch(css, /fonts\.googleapis\.com|fonts\.gstatic\.com/)
 })
 
+test("the contract pin every page names is the tag and commit the manifest and lockfile carry", () => {
+  const NAME = "@we-the-rebel-alliance/plugin-contract"
+  const pkg = JSON.parse(read("package.json")) as { readonly devDependencies?: Readonly<Record<string, string>> }
+  const lock = JSON.parse(read("package-lock.json")) as {
+    readonly packages?: Readonly<Record<string, { readonly version?: string; readonly resolved?: string }>>
+  }
+  const spec = pkg.devDependencies?.[NAME] ?? ""
+  const tag = /#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1] ?? ""
+  assert.notEqual(tag, "", "package.json pins the contract by tag")
+  const resolved = lock.packages?.[`node_modules/${NAME}`]?.resolved ?? ""
+  const commit = /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#([0-9a-f]{40})$/.exec(resolved)?.[1] ?? ""
+  assert.notEqual(commit, "", "the lockfile pins the contract by commit over git+https")
+  assert.equal(lock.packages?.[`node_modules/${NAME}`]?.version, tag.slice(1), "the lockfile resolves the tag's version")
+
+  const pages: Readonly<Record<string, readonly string[]>> = {
+    "README.md": [tag, commit],
+    "docs/reference/contract.md": [tag, commit],
+    "CONTRIBUTING.md": [tag],
+    "NOTICE": [`${tag.slice(1)} (MIT)`],
+  }
+  for (const [file, needles] of Object.entries(pages)) {
+    const text = read(file)
+    for (const needle of needles) assert.ok(text.includes(needle), `${file} names ${needle}`)
+  }
+})
+
 test("every install line pins the release the package names", () => {
   const { version } = JSON.parse(read("package.json")) as { readonly version: string }
   assert.equal(headings(read("CHANGELOG.md"))[0]?.split(" ")[0], version, "the CHANGELOG's newest section is not the package's version")

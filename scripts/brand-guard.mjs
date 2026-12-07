@@ -2,8 +2,9 @@
 /**
  * The brand guard (principles#169): no text file this repository tracks names another product of ours.
  *
- * The names are built here rather than written, so this file is clean too. Every tracked text file is read except
- * the committed bundle, the lockfile and generated folders; a finding names the file and line and fails the gate.
+ * The names are built here rather than written, so this file is clean too. Every tracked text file is read, the
+ * committed bundle included, except the lockfile and the generated site; a finding names the file and line and fails
+ * the gate.
  *
  *   node scripts/brand-guard.mjs           check the tree
  *   node scripts/brand-guard.mjs --json    print the findings as JSON
@@ -18,8 +19,8 @@ const NAMES = [
   String.fromCharCode(116, 111, 113, 97, 110),
   String.fromCharCode(114, 117, 110, 101),
 ]
-const TOKEN = new RegExp(`(?:${NAMES.join("|")})[-\\w.+]*`, "giu")
-const EXCEPT_DIRS = new Set(["dist", "node_modules", ".git", "site", ".venv"])
+const TOKEN = new RegExp(`(?<![\\w-])(?:${NAMES.join("|")})[-\\w.+]*`, "giu")
+const EXCEPT_DIRS = new Set(["node_modules", ".git", "site", ".venv"])
 const EXCEPT_FILES = new Set(["package-lock.json"])
 const TEXT = /\.(?:md|json|ts|tsx|js|mjs|cjs|yml|yaml|sh|txt|css|html|svg)$/u
 

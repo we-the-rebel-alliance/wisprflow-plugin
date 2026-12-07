@@ -6,7 +6,7 @@ the suggested interval; the provider's own floor, when it states one, is the min
 <!-- generated:automations -->
 | Source | Method | Provider floor | Suggested | Signals |
 |---|---|---|---|---|
-| `wisprflow.meetings` | `tools.wisprflow.events_list` | — | 5 min | — |
+| `wisprflow.meetings` | `tools.wisprflow.events_list` | none | 5 min | none |
 <!-- /generated:automations -->
 
 ## The recipe

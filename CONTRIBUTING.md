@@ -21,7 +21,7 @@ npm run check
 | Step | What it proves |
 |---|---|
 | `npm run lint` | Biome's recommended rules pass over the repository |
-| `npm run check:brand` | no tracked text file names another product of ours |
+| `npm run check:brand` | no tracked text file names another product of ours, the committed bundle included |
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild |
 | `npm test` | the unit tests and the fixture replay pass |
@@ -47,7 +47,7 @@ committed copy is stale.
 ## The contract pin
 
 `package.json` pins the contract to a release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.0`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.1`, and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https://`, so a runner needs no SSH key.
