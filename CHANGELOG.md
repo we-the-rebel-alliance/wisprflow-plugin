@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.0.9 (2026-12-07)
+
+The first release above the `v0.0.0` wave, cut from the merged wave work.
+
+- The package resets to `0.0.9`, so the release tag sits above the `v0.0.8` line while the wave work, which landed on
+  `0.0.0`, publishes for the first time.
+- Contract: pinned to `plugin-contract` v0.4.1, commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`, over
+  `git+https://`. This is the wave release that attaches the Standard Schema validator to an RPC method's output
+  schema, so `events_list` answers its page over OpenCode 2.4.1's RPC door, and that removes the contract's default
+  sign-in brand from the bundle.
+- The release workflow calls the organisation's reusable plugin release at the reviewed commit, with `contents: write`
+  and the public runner. It writes `SHA256SUMS` with each file's bare name, so `sha256sum -c SHA256SUMS` passes in the
+  download folder, and nothing is published to npm.
+- CI calls the organisation's reusable plugin CI and keeps the pack test as a job of its own. The `ci` job needs every
+  job: the reusable check, the pack test, the docs build and the brand guard.
+- The docs site sets code in OpenMono 1.001 and text in Inter 4.1, both self-hosted under `docs/fonts/` with their
+  licences and SHA-256 pins. The theme's own font loader is off, so no page asks a font host.
+- The brand guard reads every tracked text file and refuses another product's name. The repository names only its own
+  product and its vendor.
+- The plugin declares no action, so its manifest is unchanged.
+- `status` and `probe` answer per alias, and `probe` names the signed-in owner, marked `verified: false`.
+- The `wisprflow.meetings` events source lists Notetaker meetings oldest first, with a cursor bound to the account,
+  the two-hour settle, the 30-day plan window, cap splitting, gaps, the late-meeting look-back and secret refusal. The
+  `wisprflow.meetings.list` snapshot lists up to 50 recent meeting titles, newest first, and never edits them.
+- All 16 Wispr Flow MCP tools are declared as `mcp:` pass-through methods. `get_participant_contacts` and
+  `get_meeting_participants_enriched` ask first because they return other people's contact data.
+- No write, no action and no bus event. This plugin is reads alone. The two skills, `wisprflow` and
+  `wisprflow-meeting-brief`, are registered at setup from `skills/<name>/SKILL.md`.
+
 ## 0.0.0 (2026-12-06)
 
 The clean `v0.0.0` line for the plugins wave. The plugin's reads and its contract are unchanged; the release, the
