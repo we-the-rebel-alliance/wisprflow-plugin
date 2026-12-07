@@ -14,12 +14,17 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
-const NAMES = [
+/** The names the guard refuses, built from their codes so this file is clean too. */
+export const NAMES = [
   String.fromCharCode(106, 101, 108, 108, 121),
   String.fromCharCode(116, 111, 113, 97, 110),
   String.fromCharCode(114, 117, 110, 101),
 ]
-const TOKEN = new RegExp(`(?<![\\w-])(?:${NAMES.join("|")})[-\\w.+]*`, "giu")
+/**
+ * A name and whatever follows it. The first two match anywhere, so a hyphen, an underscore or a camelCase prefix
+ * still holds the name; the third needs a word boundary before it, so `prune` is not read as it.
+ */
+const TOKEN = new RegExp(`(?:${NAMES[0]}|${NAMES[1]}|\\b${NAMES[2]})[-\\w.+]*`, "giu")
 const EXCEPT_DIRS = new Set(["node_modules", ".git", "site", ".venv"])
 const EXCEPT_FILES = new Set(["package-lock.json"])
 const TEXT = /\.(?:md|json|ts|tsx|js|mjs|cjs|yml|yaml|sh|txt|css|html|svg)$/u
