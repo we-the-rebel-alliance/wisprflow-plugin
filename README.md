@@ -59,7 +59,7 @@ else.
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.9
 opencode mcp auth wisprflow
 ```
 
