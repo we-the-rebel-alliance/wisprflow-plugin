@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.10 (2026-12-08)
+
+The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,
+schema or behaviour changes.
+
+- Host: tested on OpenCode 2.4.5, inside the unchanged `>=2.4.1 <2.5.0` range. The dev dependencies
+  `@opencode/plugin` and `@opencode/sdk` pin 2.4.5, the lockfile resolves `@opencode/client` 2.4.5 beside them, and
+  the host and pack tests start that release.
+- Contract: pinned to `plugin-contract` v0.4.3, commit `a1c2ddc6f4337d061285081cb70a884ce8891f90`, over
+  `git+https://`. `dist/index.js`, `NOTICE`, `fixtures/conformance.json` and the generated docs are rebuilt against
+  it; the manifest stays as it was apart from `host.tested`.
+- CI: the reusable `ci` and `release` workflows of `we-the-rebel-alliance/.github` are pinned at commit
+  `9845d9676dc7424f09171cec82ebefa97e77b88a`, which installs 2.4.5 in the smoke test. `ci.yml` and `docs.yml` set
+  `NODE_EXTRA_CA_CERTS` to the runner's CA bundle for their own jobs, so a Node step that fetches over TLS no longer
+  fails with a chain error.
+- The install pins in the README and the docs move to `v0.0.10`.
+
 ## 0.0.9 (2026-12-07)
 
 The first release above the `v0.0.0` wave, cut from the merged wave work.

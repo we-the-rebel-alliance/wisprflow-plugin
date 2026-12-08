@@ -51,8 +51,8 @@ published to npm; the docs site is published separately to GitHub Pages from `ma
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.4.1 | the tag in `package.json`, and commit `ae5b758c92cc6652d8738ce130b766026cfbbabd` in `package-lock.json` |
-| OpenCode's plugin API and SDK 2.4.1 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.4.1 <2.5.0`, tested on 2.4.1 |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.4.3 | the tag in `package.json`, and commit `a1c2ddc6f4337d061285081cb70a884ce8891f90` in `package-lock.json` |
+| OpenCode's plugin API and SDK 2.4.5 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.4.1 <2.5.0`, tested on 2.4.5 |
 | Wispr Flow's MCP server | `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin |
 
 plugin-contract is a development dependency: the runtime modules the plugin uses are bundled into `dist/index.js`.

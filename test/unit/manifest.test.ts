@@ -17,7 +17,7 @@ const MCP_TOOLS = LIVE.tools.map((tool) => tool.name)
 test("the package and the manifest share one name", () => {
   assert.equal(manifest.plugin.name, "wisprflow")
   assert.equal(packageName, "@we-the-rebel-alliance/wisprflow-plugin")
-  assert.equal(version, "0.0.9")
+  assert.equal(version, "0.0.10")
   assert.equal(checkManifest(manifest).ok, true)
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })

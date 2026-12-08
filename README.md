@@ -34,8 +34,8 @@ else.
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.4.1`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `ae5b758c92cc6652d8738ce130b766026cfbbabd`; OpenCode's plugin API and SDK 2.4.1, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.4.3`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `a1c2ddc6f4337d061285081cb70a884ce8891f90`; OpenCode's plugin API and SDK 2.4.5, pinned by version and `sha512`
   integrity; and Wispr Flow's MCP server at `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which
   carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
@@ -59,12 +59,12 @@ else.
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.10
 opencode mcp auth wisprflow
 ```
 
 Ask the agent to list your latest meetings, or call `status` to see every alias. The plugin needs OpenCode
-`>=2.4.1 <2.5.0`; it is tested on 2.4.1.
+`>=2.4.1 <2.5.0`; it is tested on 2.4.5.
 
 ## Documentation
 
@@ -137,7 +137,7 @@ None.
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan was already used by an earlier commit |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |

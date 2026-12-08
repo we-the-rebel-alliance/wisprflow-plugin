@@ -31,7 +31,7 @@ access rule are known. It writes nothing.
 | `npm run bundle` | rebuilds the committed `dist/index.js` with esbuild |
 | `npm run check` | lint, the brand guard, typecheck, bundle, the unit, host and fixture tests, the pack test, `plugin-kit check`, `plugin-kit docs --check` |
 | `npm run check:brand` | refuses another product's name in any tracked text file, the committed bundle included |
-| `npm run test:host` | rebuilds `dist/index.js` and runs the host tests in the embedded OpenCode 2.4.1 host |
+| `npm run test:host` | rebuilds `dist/index.js` and runs the host tests in the embedded OpenCode 2.4.5 host |
 | `npx plugin-kit check` | the conformance gate: T0, T1, docs, forbidden patterns, no bundled kit |
 | `npm run docs` | regenerates the generated doc sections from the manifest |
 | `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned tooling |
@@ -51,9 +51,9 @@ src/provider/client.ts    the vendor's MCP server, its tools and the sign-in per
 src/provider/meetings.ts  the meetings page, cursor, windows and screening
 src/manifest.ts           reads package.json capabilities and checks it with the contract
 test/unit/                handlers, provider, accounts, manifest, host gate, skills and the meetings page
-test/host/                the built bundle in the embedded OpenCode 2.4.1 host: every skill is registered
+test/host/                the built bundle in the embedded OpenCode 2.4.5 host: every skill is registered
 test/fixture.test.ts      replays fixtures/conformance.json through the handlers
-test/pack/                the packed tarball installed and started in OpenCode 2.4.1
+test/pack/                the packed tarball installed and started in OpenCode 2.4.5
 fixtures/conformance.json the recorded answers the conformance kit replays
 skills/                   the agent guides
 docs/                     getting started, guides, reference and development, with the generated pages at its root
@@ -81,7 +81,7 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete rather
    than deprecate.
 9. **One provider endpoint**, named once, in `src/provider/client.ts`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 
 ## Contract wiring
 
@@ -111,10 +111,10 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
   consumer check, and proves a status read writes one account event per state change and none when it repeats.
 - `test/unit/manifest.test.ts` proves all 19 methods, the two sources, the effects and the handler table.
 - `test/unit/skills.test.ts` proves the frontmatter checks and that a broken file fails with `OPTIONS_INVALID`.
-- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.4.1 host and proves every shipped skill id
+- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.4.5 host and proves every shipped skill id
   is registered.
 - `test/fixture.test.ts` replays `fixtures/conformance.json`; `npm run fixtures` rebuilds it from the synthetic provider.
-- `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.4.1 with it.
+- `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.4.5 with it.
 
 ## Docs
 

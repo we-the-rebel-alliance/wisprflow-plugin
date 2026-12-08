@@ -25,7 +25,7 @@ npm run check
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild |
 | `npm test` | the unit tests and the fixture replay pass |
-| `npm run test:pack` | the packed tarball installs and starts in OpenCode 2.4.1 |
+| `npm run test:pack` | the packed tarball installs and starts in OpenCode 2.4.5 |
 | `npx plugin-kit check` | conformance T0 and T1, the doc file set, the forbidden patterns and no bundled kit |
 | `npx plugin-kit docs --check` | every generated doc section matches the manifest |
 
@@ -47,7 +47,7 @@ committed copy is stale.
 ## The contract pin
 
 `package.json` pins the contract to a release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.1`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.3`, and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https://`, so a runner needs no SSH key.

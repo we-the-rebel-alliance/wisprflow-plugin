@@ -1,4 +1,4 @@
-// The shipped bundle in the real embedded OpenCode 2.4.1 host: every account's MCP server is registered. The project
+// The shipped bundle in the real embedded OpenCode 2.4.5 host: every account's MCP server is registered. The project
 // is empty and the config is isolated, so only the plugin's own registration can add a server.
 import { ROOT } from "./isolate.ts"
 import assert from "node:assert/strict"
@@ -9,7 +9,7 @@ import { after, test } from "node:test"
 import { OpenCode } from "@opencode/sdk"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
-const VERSION = "2.4.1"
+const VERSION = "2.4.5"
 
 interface Client {
   readonly plugin: {
