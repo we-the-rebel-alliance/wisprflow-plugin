@@ -60,7 +60,7 @@ export const SECRET: Meeting = {
   attendees: [],
 }
 
-export interface FakeSearch {
+interface FakeSearch {
   readonly search: (input: Record<string, unknown>) => Promise<unknown>
   readonly calls: Record<string, unknown>[]
 }

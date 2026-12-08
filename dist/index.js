@@ -21101,7 +21101,7 @@ function labelOf(value) {
   const clean2 = (value ?? "").replace(new RegExp("\\p{Cc}+", "gu"), " ").replace(/\s+/g, " ").trim();
   return clean2 === "" ? "Wispr Flow sign-in" : clean2.slice(0, 200);
 }
-async function ownerFor(host2, name) {
+async function serverFor(host2, name, retry) {
   const server = (await host2.servers()).find((entry) => entry.name === name);
   if (server === void 0) {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is not registered`, next: SERVER_UP });
@@ -21109,19 +21109,23 @@ async function ownerFor(host2, name) {
   if (server.status.status === "needs_auth") {
     throw new SourceError({ code: "NEEDS_SIGN_IN", what: `the ${name} MCP server needs a sign-in`, next: SIGN_IN(name) });
   }
-  if (server.status.status === "pending") {
-    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." });
-  }
   if (server.status.status === "failed") {
     throw new SourceError({
       code: "UNAVAILABLE",
       what: `the ${name} MCP server could not connect: ${redactReason(server.status.error ?? "no reason given")}`,
-      next: "Check your network, then read the plugin's status."
+      next: retry
     });
   }
   if (server.status.status === "disabled") {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` });
   }
+  if (server.status.status !== "connected") {
+    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." });
+  }
+  return server;
+}
+async function ownerFor(host2, name) {
+  const server = await serverFor(host2, name, "Check your network, then read the plugin's status.");
   const connection = server.integrationID === void 0 ? void 0 : await host2.activeConnection(server.integrationID).catch(() => void 0);
   if (connection?.type !== "credential" || typeof connection.id !== "string" || connection.id === "") {
     throw new SourceError({ code: "NEEDS_SIGN_IN", what: `OpenCode holds no ${name} sign-in`, next: SIGN_IN(name) });
@@ -21132,26 +21136,7 @@ function searcherFor(host2, name, call) {
   let tool;
   return async (input) => {
     call.signal.throwIfAborted();
-    const server = (await host2.servers()).find((entry) => entry.name === name);
-    if (server === void 0) {
-      throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is not registered`, next: SERVER_UP });
-    }
-    if (server.status.status === "needs_auth") {
-      throw new SourceError({ code: "NEEDS_SIGN_IN", what: `the ${name} MCP server needs a sign-in`, next: SIGN_IN(name) });
-    }
-    if (server.status.status === "failed") {
-      throw new SourceError({
-        code: "UNAVAILABLE",
-        what: `the ${name} MCP server could not connect: ${redactReason(server.status.error ?? "no reason given")}`,
-        next: "Call again with the same cursor; if it keeps failing, read the plugin's status."
-      });
-    }
-    if (server.status.status === "disabled") {
-      throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` });
-    }
-    if (server.status.status !== "connected") {
-      throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." });
-    }
+    await serverFor(host2, name, "Call again with the same cursor; if it keeps failing, read the plugin's status.");
     tool ??= (await host2.tools()).find((entry) => entry.id === `${name}_search_meetings`);
     if (tool === void 0) {
       throw new SourceError({

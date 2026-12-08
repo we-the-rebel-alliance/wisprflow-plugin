@@ -47,10 +47,10 @@ export const SETTLE_MS = 2 * 3_600_000
 /** The window every sign-in is read with: the free plan locks meetings older than this. */
 export const VISIBLE_MS = 30 * 86_400_000
 /** The margin inside that window: a read gaps, and restarts, at 29 days, so meetings near the lock are never lost silently. */
-export const MARGIN_MS = 86_400_000
+const MARGIN_MS = 86_400_000
 const WINDOW_MS = 7 * 86_400_000
 /** How far behind the cursor each read looks for a meeting that reached the provider late. */
-export const LOOKBACK_MS = 7 * 86_400_000
+const LOOKBACK_MS = 7 * 86_400_000
 /** The most tags a cursor carries; past them the look-back starts after the oldest one dropped. */
 const MAX_RECENT = 48
 /** A tag's length: base64url characters of the sha256 of the meeting id (48 bits). */
@@ -72,13 +72,13 @@ function refuse(code: string, what: string, next: string): never {
 }
 
 /** A meeting that started within a searched window. */
-export interface Attendee {
+interface Attendee {
   readonly name?: string
   readonly email?: string
 }
 
 /** One meeting of a `search_meetings` page. */
-export interface MeetingFacts {
+interface MeetingFacts {
   readonly id: string
   readonly title: string
   readonly time: number
@@ -90,7 +90,7 @@ export interface MeetingFacts {
   readonly summary?: string
 }
 
-export interface MeetingsPage {
+interface MeetingsPage {
   readonly meetings: readonly MeetingFacts[]
   readonly next?: string
   readonly more: boolean

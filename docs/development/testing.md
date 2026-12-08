@@ -33,9 +33,8 @@ CI also runs `npm run bundle && git diff --exit-code dist/` and fails when the c
 
 `test/host/rpc.test.ts` drives `events_list` through OpenCode 2.4.5's real RPC door with the synthetic account the
 unit tests use, and proves that a populated page crosses the door. The page schema carries `pattern` keywords, and
-OpenCode 2.4.5 refuses to encode an RPC answer against a schema it does not trust; `plugin-contract` attaches the
-Standard Schema validator to every RPC output schema from v0.4.1 on, so the page is accepted. Below v0.4.1 the same
-call fails with `rpc.invalid_output` at the page schema's first `pattern`.
+OpenCode refuses to encode an RPC answer against a schema it does not trust; `plugin-contract` attaches its Standard
+Schema validator to every RPC output schema, so the page is accepted.
 
 ## The manifest first
 
@@ -54,6 +53,23 @@ npx plugin-kit docs
 
 `npm run check` fails when a section drifts. The five files that carry generated sections are `README.md`,
 `docs/capabilities.md`, `docs/configuration.md`, `docs/accounts.md` and `docs/automations.md`.
+
+## The guards
+
+Two unit tests keep the sweep from growing back. `test/unit/exports.test.ts` reads the repository's own sources, `src/`,
+`test/` and `scripts/`, never `node_modules/` or a build output, and fails when a name `src/`, `test/support/` or
+`scripts/` exports is not imported by name from another file: a name nothing imports is dead weight in the bundle, so
+it stays private. Its matches are real import clauses resolved to the importing file, not words in a comment or a
+same-named local, and `test/support/handlers.ts` is why: `OPTIONS` there is imported by `test/host/rpc.test.ts` precisely
+because a local copy would hide the export from the guard. `test/unit/docs.test.ts` reads every page and fails when one
+names an OpenCode release the manifest does not test, outside the supported range, or a skill failure code
+`src/skills.ts` does not throw.
+
+## The shared test host
+
+`test/support/` holds what the tests share: `fake.ts` is the synthetic Wispr Flow, `handlers.ts` is a fake host with one
+MCP server per alias and the runtime the handlers read, `data-home.ts` points the contract's event log at a temporary
+directory, and `until.ts` is the bounded wait the embedded host tests poll with.
 
 ## Fixtures
 

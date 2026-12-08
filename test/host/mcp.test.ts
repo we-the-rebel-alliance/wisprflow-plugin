@@ -1,6 +1,7 @@
 // The shipped bundle in the real embedded OpenCode 2.4.5 host: every account's MCP server is registered. The project
 // is empty and the config is isolated, so only the plugin's own registration can add a server.
 import { ROOT } from "./isolate.ts"
+import { until } from "../support/until.ts"
 import assert from "node:assert/strict"
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -21,25 +22,7 @@ interface Client {
   close(): Promise<void>
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 after(() => rmSync(ROOT, { recursive: true, force: true }))
-
-async function until(what: string, check: () => Promise<unknown>, timeoutMs = 120_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  let last: unknown
-  for (;;) {
-    try {
-      if (await check()) return
-    } catch (error) {
-      last = error
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`timed out after ${timeoutMs} ms waiting until ${what}${last === undefined ? "" : `: ${last instanceof Error ? last.message : String(last)}`}`)
-    }
-    await sleep(100)
-  }
-}
 
 test("registers one MCP server per account on the real host", { timeout: 180_000 }, async () => {
   const project = join(ROOT, "mcp-project")
