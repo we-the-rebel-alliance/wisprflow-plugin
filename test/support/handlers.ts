@@ -82,7 +82,7 @@ export function runtimeFor(host: FakeHost = fakeHost(), overrides: Partial<Handl
     packageName,
     manifest: installed,
     version,
-    hostVersion: "2.4.1",
+    hostVersion: "2.4.5",
     accounts: plan.value.accounts,
     accountProblems: [],
     provider: createProvider({ plugin: installed.plugin.name, packageName, host: host.host }),

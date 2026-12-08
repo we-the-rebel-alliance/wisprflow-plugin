@@ -23,7 +23,7 @@ python3 -m venv .venv
 3. `tsc -p tsconfig.json` for the type check;
 4. `npm run bundle`, which rebuilds the committed `dist/index.js`;
 5. `npm test`, the unit, host and fixture tests;
-6. `npm run test:pack`, which installs the packed tarball and starts OpenCode 2.4.1 with it;
+6. `npm run test:pack`, which installs the packed tarball and starts OpenCode 2.4.5 with it;
 7. `plugin-kit check`, the T0, T1 and forbidden-pattern gate;
 8. `plugin-kit docs --check`, which fails when a generated section drifts from the manifest.
 
@@ -31,11 +31,11 @@ CI also runs `npm run bundle && git diff --exit-code dist/` and fails when the c
 
 ## The RPC host test
 
-`test/host/rpc.test.ts` drives `events_list` through OpenCode 2.4.1's real RPC door with the synthetic account the
+`test/host/rpc.test.ts` drives `events_list` through OpenCode 2.4.5's real RPC door with the synthetic account the
 unit tests use, and proves that a populated page crosses the door. The page schema carries `pattern` keywords, and
-OpenCode 2.4.1 refuses to encode an RPC answer against a schema it does not trust; `plugin-contract` v0.4.1 attaches
-the Standard Schema validator to every RPC output schema, so the page is accepted. Below v0.4.1 the same call fails
-with `rpc.invalid_output` at the page schema's first `pattern`.
+OpenCode 2.4.5 refuses to encode an RPC answer against a schema it does not trust; `plugin-contract` attaches the
+Standard Schema validator to every RPC output schema from v0.4.1 on, so the page is accepted. Below v0.4.1 the same
+call fails with `rpc.invalid_output` at the page schema's first `pattern`.
 
 ## The manifest first
 

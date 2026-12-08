@@ -34,7 +34,7 @@ complete list. This page says what to do about each one.
 | `SOURCE_UNKNOWN` | The plugin declares one events source, `wisprflow`. Omit `source`, or pass that name. |
 | `SCHEMA_VIOLATION` | An answer did not keep the contract's shape, or a bundled skill file is malformed. The error names the file. |
 | `PERMISSION_DENIED` | The person's own rule refused the call. Change the rule or the `access` level. |
-| `HOST_UNTESTED` | Install OpenCode 2.4.1. Leave `allowUntestedHost` at `false` outside one migration. |
+| `HOST_UNTESTED` | Install OpenCode 2.4.5. Leave `allowUntestedHost` at `false` outside one migration. |
 | `OPTIONS_INVALID` | The options do not match their schema. See [Configuration](../configuration.md). |
 
 ## Writes

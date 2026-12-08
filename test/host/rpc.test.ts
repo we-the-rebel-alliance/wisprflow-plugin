@@ -1,9 +1,9 @@
-// `events_list` over OpenCode 2.4.1's real RPC door, with the synthetic Wispr Flow account the unit tests use.
+// `events_list` over OpenCode 2.4.5's real RPC door, with the synthetic Wispr Flow account the unit tests use.
 //
-// The page schema carries `pattern` keywords, and OpenCode 2.4.1 refuses to encode an RPC answer against a schema it
-// does not trust. `plugin-contract` v0.4.1 attaches its Standard Schema validator to every RPC output schema, so the
-// page crosses the door. This test drives the built bundle to a successful page, so a contract below v0.4.1 fails
-// here with `rpc.invalid_output` rather than passing on the refusal paths alone.
+// The page schema carries `pattern` keywords, and OpenCode 2.4.5 refuses to encode an RPC answer against a schema it
+// does not trust. `plugin-contract` attaches its Standard Schema validator to every RPC output schema from v0.4.1 on,
+// so the page crosses the door. This test drives the built bundle to a successful page, so a contract below v0.4.1
+// fails here with `rpc.invalid_output` rather than passing on the refusal paths alone.
 import "../support/data-home.ts"
 import { ROOT } from "./isolate.ts"
 import assert from "node:assert/strict"
@@ -18,7 +18,7 @@ import { fakeHost } from "../support/handlers.ts"
 import type { Meeting } from "../support/fake.ts"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
-const VERSION = "2.4.1"
+const VERSION = "2.4.5"
 const OPTIONS = { accounts: { work: {}, personal: {} } }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -101,7 +101,7 @@ async function bundledPlugin(): Promise<Plugin.Plugin> {
   })
 }
 
-describe("events_list over the OpenCode 2.4.1 RPC door", () => {
+describe("events_list over the OpenCode 2.4.5 RPC door", () => {
   const work = join(ROOT, "work")
   const location = { directory: work }
   let client: Client

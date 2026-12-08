@@ -8,7 +8,7 @@ import { manifest } from "../../src/manifest.ts"
 const context = (version: string, options: Readonly<Record<string, unknown>> = {}) => ({ app: { version }, options })
 
 test("a tested release starts", () => {
-  assert.doesNotThrow(() => assertHost(context("2.4.1"), manifest))
+  assert.doesNotThrow(() => assertHost(context("2.4.5"), manifest))
   assert.doesNotThrow(() => assertHost(context("2.4.9"), manifest))
 })
 
