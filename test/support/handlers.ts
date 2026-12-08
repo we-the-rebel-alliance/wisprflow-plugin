@@ -10,7 +10,7 @@ import { MEETINGS, NOW, PERSONAL, wisprflow, type Meeting } from "./fake.ts"
 /** The options the fixture and the T1 host use: two aliases. */
 export const OPTIONS = { accounts: { work: {}, personal: {} } } as const
 
-export interface HostOptions {
+interface HostOptions {
   /** The aliases whose sign-in OpenCode holds; the others answer `needs_auth`. */
   readonly signedIn?: readonly string[]
   /** A server's state by alias; it overrides `signedIn`. */
@@ -22,7 +22,7 @@ export interface HostOptions {
   readonly fail?: Readonly<Record<string, string>>
 }
 
-export interface FakeHost {
+interface FakeHost {
   readonly host: Host
   /** Every `search_meetings` call, in order, with the alias whose server answered it. */
   readonly calls: { readonly alias: string; readonly input: Record<string, unknown> }[]

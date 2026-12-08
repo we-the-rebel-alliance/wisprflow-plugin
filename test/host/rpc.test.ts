@@ -1,11 +1,11 @@
 // `events_list` over OpenCode 2.4.5's real RPC door, with the synthetic Wispr Flow account the unit tests use.
 //
-// The page schema carries `pattern` keywords, and OpenCode 2.4.5 refuses to encode an RPC answer against a schema it
-// does not trust. `plugin-contract` attaches its Standard Schema validator to every RPC output schema from v0.4.1 on,
-// so the page crosses the door. This test drives the built bundle to a successful page, so a contract below v0.4.1
-// fails here with `rpc.invalid_output` rather than passing on the refusal paths alone.
+// The page schema carries `pattern` keywords, and OpenCode refuses to encode an RPC answer against a schema it does
+// not trust. `plugin-contract` attaches its Standard Schema validator to every RPC output schema, so the page crosses
+// the door; this test drives the built bundle to a successful page rather than passing on the refusal paths alone.
 import "../support/data-home.ts"
 import { ROOT } from "./isolate.ts"
+import { until } from "../support/until.ts"
 import assert from "node:assert/strict"
 import { mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -20,8 +20,6 @@ import type { Meeting } from "../support/fake.ts"
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const VERSION = "2.4.5"
 const OPTIONS = { accounts: { work: {}, personal: {} } }
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 /**
  * The work account's meetings, dated from the run's own clock: one settled three hours ago with attendees, a share
  * link and a summary, one settled five hours ago with none. The source lists a meeting once it started two hours ago
@@ -50,22 +48,6 @@ const SINCE = new Date(NOW - 7 * 86_400_000).toISOString()
 type Client = Omit<OpenCodeClient, "plugin"> & {
   readonly plugin: ((plugin: Plugin.Plugin) => Promise<void>) & OpenCodeClient["plugin"]
   readonly close: () => Promise<void>
-}
-
-async function until(what: string, check: () => Promise<unknown>, timeoutMs = 120_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  let last: unknown
-  for (;;) {
-    try {
-      if (await check()) return
-    } catch (error) {
-      last = error
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`timed out after ${timeoutMs} ms waiting until ${what}${last === undefined ? "" : `: ${last instanceof Error ? last.message : String(last)}`}`)
-    }
-    await sleep(25)
-  }
 }
 
 /**

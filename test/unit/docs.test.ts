@@ -313,6 +313,32 @@ test("every relative link in the README and docs resolves", () => {
   }
 })
 
+test("the docs name the tested OpenCode release, and no other, outside the supported range", () => {
+  const { tested, opencode: range } = (
+    JSON.parse(read("package.json")) as {
+      readonly capabilities: { readonly plugin: { readonly host: { readonly opencode: string; readonly tested: readonly string[] } } }
+    }
+  ).capabilities.plugin.host
+  assert.deepEqual([...tested], ["2.4.5"], "the manifest tests one OpenCode release")
+  assert.match(range, /^>=2\.4\.\d+ <2\.5\.0$/, "the supported range is stated in the manifest")
+  // The range legitimately names its floor's patch release; nothing else may name another one.
+  const stale: string[] = []
+  for (const file of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "mkdocs.yml", ...markdownPages("docs")]) {
+    for (const match of read(file).split(range).join("").matchAll(/\b2\.\d+\.\d+\b/g)) {
+      if (!tested.includes(match[0] ?? "")) stale.push(`${file}: ${match[0]}`)
+    }
+  }
+  assert.deepEqual(stale, [])
+})
+
+test("the skills' failure code the docs name is the one the loader throws", () => {
+  const thrown = /new Error\(`([A-Z_]+): /.exec(read("src/skills.ts"))?.[1]
+  assert.ok(thrown !== undefined, "src/skills.ts throws the contract's code and a next step")
+  for (const file of ["AGENTS.md", "docs/reference/errors.md", "docs/guides/troubleshooting.md"]) {
+    assert.ok(read(file).includes(thrown), `${file} names ${thrown}`)
+  }
+})
+
 test("no legacy word appears in the repository's reading surface", () => {
   const files = [
     "README.md",

@@ -15,7 +15,7 @@ import path from "node:path"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 /** The names the guard refuses, built from their codes so this file is clean too. */
-export const NAMES = [
+const NAMES = [
   String.fromCharCode(106, 101, 108, 108, 121),
   String.fromCharCode(116, 111, 113, 97, 110),
   String.fromCharCode(114, 117, 110, 101),
@@ -30,7 +30,7 @@ const EXCEPT_FILES = new Set(["package-lock.json"])
 const TEXT = /\.(?:md|json|ts|tsx|js|mjs|cjs|yml|yaml|sh|txt|css|html|svg)$/u
 
 /** Every tracked text file the guard reads, in sorted order. */
-export function files(root = ROOT) {
+function files(root = ROOT) {
   return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter(Boolean)
@@ -41,7 +41,7 @@ export function files(root = ROOT) {
 }
 
 /** Every finding: the file, the line and the name it writes. */
-export function findings(root = ROOT) {
+function findings(root = ROOT) {
   const found = []
   for (const file of files(root)) {
     const lines = readFileSync(path.join(root, file), "utf8").split("\n")

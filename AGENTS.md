@@ -50,8 +50,10 @@ src/handlers/             one file per method: status, probe, events_list (page 
 src/provider/client.ts    the vendor's MCP server, its tools and the sign-in per alias; the one URL lives here
 src/provider/meetings.ts  the meetings page, cursor, windows and screening
 src/manifest.ts           reads package.json capabilities and checks it with the contract
-test/unit/                handlers, provider, accounts, manifest, host gate, skills and the meetings page
+test/unit/                handlers, provider, accounts, manifest, host gate, skills, the meetings page, the docs and
+                          the exports guard
 test/host/                the built bundle in the embedded OpenCode 2.4.5 host: every skill is registered
+test/support/             the synthetic host, the fixture data, the temporary data home and the host wait
 test/fixture.test.ts      replays fixtures/conformance.json through the handlers
 test/pack/                the packed tarball installed and started in OpenCode 2.4.5
 fixtures/conformance.json the recorded answers the conformance kit replays
@@ -89,7 +91,7 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
   no half-wired plugin behind.
 - **Register the skills yourself.** `register` wires the doors, the accounts and the access rules, not skills. `setup`
   reads every `skills/<name>/SKILL.md` before the synchronous transform and calls `ctx.skill.transform`; a file whose
-  frontmatter name is not its folder, or that has no description or content, fails setup with `OPTIONS_INVALID` and a
+  frontmatter name is not its folder, or that has no description or content, fails setup with `SCHEMA_VIOLATION` and a
   next step.
 - **Emit through `call.bus`.** `register` builds the typed writer from its one RPC registration and gives every handler
   call `call.bus`. Never call `ctx.rpc.register` a second time. This plugin declares `events: {}` because it writes
@@ -110,7 +112,8 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
 - `test/unit/handlers.test.ts` drives the handler table, checks every page and snapshot with the contract's own
   consumer check, and proves a status read writes one account event per state change and none when it repeats.
 - `test/unit/manifest.test.ts` proves all 19 methods, the two sources, the effects and the handler table.
-- `test/unit/skills.test.ts` proves the frontmatter checks and that a broken file fails with `OPTIONS_INVALID`.
+- `test/unit/skills.test.ts` proves the frontmatter checks and that a broken file fails with `SCHEMA_VIOLATION`.
+- `test/unit/exports.test.ts` proves every name `src/` and `test/support/` exports is used outside its own file.
 - `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.4.5 host and proves every shipped skill id
   is registered.
 - `test/fixture.test.ts` replays `fixtures/conformance.json`; `npm run fixtures` rebuilds it from the synthetic provider.

@@ -1,8 +1,9 @@
 // The shipped bundle in the real embedded OpenCode 2.4.5 host: every `skills/<name>/SKILL.md` the package ships is
-// registered after the plugin loads, and the doors the last pre-4b release gave a user are still there (the plugin tools,
-// the default access rules on every built-in agent, and the status method over RPC). Run by `npm run test:host`.
+// registered after the plugin loads, and the doors are wired (the plugin tools, the default access rules on every
+// built-in agent, and the status method over RPC). Run by `npm run test:host`.
 import "../support/data-home.ts"
 import { ROOT } from "./isolate.ts"
+import { until } from "../support/until.ts"
 import assert from "node:assert/strict"
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -23,10 +24,6 @@ type Client = Omit<OpenCodeClient, "plugin"> & {
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const VERSION = "2.4.5"
-/** A busy machine may take a while to start the host; each test is bounded below. */
-const READY_TIMEOUT_MS = 120_000
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 /** The skills the package ships, read from the files rather than from the plugin's own loader. */
 function expectedSkills(): { name: string; description: string }[] {
   const directory = join(root, "skills")
@@ -47,23 +44,6 @@ function expectedSkills(): { name: string; description: string }[] {
     assert.doesNotMatch(description.trim(), /^[>|][+-]?\d*$/, `skills/${name}/SKILL.md has a real description, not a block marker`)
     return { name, description }
   })
-}
-
-async function until<T>(what: string, check: () => Promise<T | undefined | false>, timeoutMs = READY_TIMEOUT_MS): Promise<T> {
-  const deadline = Date.now() + timeoutMs
-  let last: unknown
-  for (;;) {
-    try {
-      const value = await check()
-      if (value) return value
-    } catch (error) {
-      last = error
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`timed out after ${timeoutMs} ms waiting until ${what}${last === undefined ? "" : `: ${last instanceof Error ? last.message : String(last)}`}`)
-    }
-    await sleep(25)
-  }
 }
 
 /** The status answer, as the contract's §11 shape carries it. */
@@ -163,9 +143,9 @@ describe("the built bundle in the embedded OpenCode 2.4.5 host", () => {
     const context = probes.get(work)
     assert.ok(context, "the probe plugin's context")
     const tools = (await context.tool.list()).map((tool) => tool.id).filter((id) => id.startsWith("wisprflow_"))
-    assert.deepEqual(tools.sort(), ["wisprflow_events_list", "wisprflow_probe", "wisprflow_status"], "events_list, probe and status are tools again")
+    assert.deepEqual(tools.sort(), ["wisprflow_events_list", "wisprflow_probe", "wisprflow_status"], "the three methods are agent tools")
 
-    // The same seven built-in agents the last pre-4b release guarded.
+    // Every built-in agent that holds the generated rules.
     const agents = (await client.agent.list({ location })).data
     const base = (permissions: readonly { action: string; resource: string; effect: string }[]) =>
       permissions.some((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow")
@@ -178,7 +158,7 @@ describe("the built bundle in the embedded OpenCode 2.4.5 host", () => {
     assert.equal(generated.length, 19, "three methods and sixteen pass-through MCP tools")
     for (const agent of guarded) {
       for (const rule of generated) assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
-      // The two contact reads ask at every level, a deliberate narrowing of v0.0.8's blanket allow.
+      // The two contact reads ask at every level: an ask effect narrows a read, and no level turns it into a deny.
       for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched"]) {
         assert.ok(holds(agent.permissions, { action: `wisprflow_${tool}`, resource: "*", effect: "ask" }), `${agent.id} asks before ${tool}`)
       }

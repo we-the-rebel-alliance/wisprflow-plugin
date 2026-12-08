@@ -47,7 +47,7 @@ export interface Host {
 }
 
 /** What the provider needs from one handler call: the vendor tool runs as this session and agent. */
-export interface CallContext {
+interface CallContext {
   readonly sessionID: string
   readonly agent: string
   readonly messageID: string
@@ -80,11 +80,10 @@ function labelOf(value: string | undefined): string {
 }
 
 /**
- * OpenCode's sign-in for one alias's server. The owner is unverified and says so: Wispr Flow names no account, so its
- * id is always the credential's own id, which a new sign-in changes, and its label, for display only, the credential's
- * label. A label does not identify a connection and can be renamed, so it never becomes the id.
+ * One alias's registered server, or the contract error its state earns. One path answers both the owner read and the
+ * vendor tool call, so the two can never disagree about what a state means. `retry` is the next step a failure names.
  */
-async function ownerFor(host: Host, name: string): Promise<EventsOwner> {
+async function serverFor(host: Host, name: string, retry: string): Promise<ServerInfo> {
   const server = (await host.servers()).find((entry) => entry.name === name)
   if (server === undefined) {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is not registered`, next: SERVER_UP })
@@ -92,19 +91,29 @@ async function ownerFor(host: Host, name: string): Promise<EventsOwner> {
   if (server.status.status === "needs_auth") {
     throw new SourceError({ code: "NEEDS_SIGN_IN", what: `the ${name} MCP server needs a sign-in`, next: SIGN_IN(name) })
   }
-  if (server.status.status === "pending") {
-    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." })
-  }
   if (server.status.status === "failed") {
     throw new SourceError({
       code: "UNAVAILABLE",
       what: `the ${name} MCP server could not connect: ${redactReason(server.status.error ?? "no reason given")}`,
-      next: "Check your network, then read the plugin's status.",
+      next: retry,
     })
   }
   if (server.status.status === "disabled") {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` })
   }
+  if (server.status.status !== "connected") {
+    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." })
+  }
+  return server
+}
+
+/**
+ * OpenCode's sign-in for one alias's server. The owner is unverified and says so: Wispr Flow names no account, so its
+ * id is always the credential's own id, which a new sign-in changes, and its label, for display only, the credential's
+ * label. A label does not identify a connection and can be renamed, so it never becomes the id.
+ */
+async function ownerFor(host: Host, name: string): Promise<EventsOwner> {
+  const server = await serverFor(host, name, "Check your network, then read the plugin's status.")
   const connection = server.integrationID === undefined ? undefined : await host.activeConnection(server.integrationID).catch(() => undefined)
   if (connection?.type !== "credential" || typeof connection.id !== "string" || connection.id === "") {
     throw new SourceError({ code: "NEEDS_SIGN_IN", what: `OpenCode holds no ${name} sign-in`, next: SIGN_IN(name) })
@@ -117,26 +126,7 @@ function searcherFor(host: Host, name: string, call: CallContext): Search {
   let tool: ToolInfo | undefined
   return async (input) => {
     call.signal.throwIfAborted()
-    const server = (await host.servers()).find((entry) => entry.name === name)
-    if (server === undefined) {
-      throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is not registered`, next: SERVER_UP })
-    }
-    if (server.status.status === "needs_auth") {
-      throw new SourceError({ code: "NEEDS_SIGN_IN", what: `the ${name} MCP server needs a sign-in`, next: SIGN_IN(name) })
-    }
-    if (server.status.status === "failed") {
-      throw new SourceError({
-        code: "UNAVAILABLE",
-        what: `the ${name} MCP server could not connect: ${redactReason(server.status.error ?? "no reason given")}`,
-        next: "Call again with the same cursor; if it keeps failing, read the plugin's status.",
-      })
-    }
-    if (server.status.status === "disabled") {
-      throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` })
-    }
-    if (server.status.status !== "connected") {
-      throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." })
-    }
+    await serverFor(host, name, "Call again with the same cursor; if it keeps failing, read the plugin's status.")
     tool ??= (await host.tools()).find((entry) => entry.id === `${name}_search_meetings`)
     if (tool === undefined) {
       throw new SourceError({
