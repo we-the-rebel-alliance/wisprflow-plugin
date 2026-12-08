@@ -331,12 +331,26 @@ test("the docs name the tested OpenCode release, and no other, outside the suppo
   assert.deepEqual(stale, [])
 })
 
-test("the skills' failure code the docs name is the one the loader throws", () => {
+test("the docs name the code setup throws for a broken skill, and never another", () => {
   const thrown = /new Error\(`([A-Z_]+): /.exec(read("src/skills.ts"))?.[1]
   assert.ok(thrown !== undefined, "src/skills.ts throws the contract's code and a next step")
+  // The pages that describe a skill failure each name the code setup throws.
   for (const file of ["AGENTS.md", "docs/reference/errors.md", "docs/guides/troubleshooting.md"]) {
     assert.ok(read(file).includes(thrown), `${file} names ${thrown}`)
   }
+  // `OPTIONS_INVALID` is the options schema's code, never a skill file's. Prose wraps across lines, so the unit is a
+  // sentence: any sentence about a skill file that names a contract code must name the one setup throws.
+  const wrong: string[] = []
+  for (const file of ["AGENTS.md", "docs/reference/errors.md", "docs/guides/troubleshooting.md"]) {
+    const prose = read(file).replace(/\s+/g, " ")
+    for (const sentence of prose.split(/(?<=\.)\s+/)) {
+      if (!/skill/i.test(sentence)) continue
+      for (const match of sentence.matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) {
+        if (match[0] !== thrown) wrong.push(`${file}: ${match[0]}`)
+      }
+    }
+  }
+  assert.deepEqual(wrong, [])
 })
 
 test("no legacy word appears in the repository's reading surface", () => {

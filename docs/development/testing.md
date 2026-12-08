@@ -56,10 +56,14 @@ npx plugin-kit docs
 
 ## The guards
 
-Two unit tests keep the sweep from growing back. `test/unit/exports.test.ts` names every name `src/` and `test/support/`
-exports and fails when one is used only by its own file: a name nothing else reads is dead weight in the bundle, so it
-stays private. `test/unit/docs.test.ts` reads every page and fails when one names an OpenCode release the manifest does
-not test, outside the supported range, or a skill failure code `src/skills.ts` does not throw.
+Two unit tests keep the sweep from growing back. `test/unit/exports.test.ts` reads the repository's own sources, `src/`,
+`test/` and `scripts/`, never `node_modules/` or a build output, and fails when a name `src/`, `test/support/` or
+`scripts/` exports is not imported by name from another file: a name nothing imports is dead weight in the bundle, so
+it stays private. Its matches are real import clauses resolved to the importing file, not words in a comment or a
+same-named local, and `test/support/handlers.ts` is why: `OPTIONS` there is imported by `test/host/rpc.test.ts` precisely
+because a local copy would hide the export from the guard. `test/unit/docs.test.ts` reads every page and fails when one
+names an OpenCode release the manifest does not test, outside the supported range, or a skill failure code
+`src/skills.ts` does not throw.
 
 ## The shared test host
 

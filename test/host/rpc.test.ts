@@ -14,12 +14,11 @@ import { after, before, describe, test } from "node:test"
 import { OpenCode } from "@opencode/sdk"
 import type { OpenCodeClient } from "@opencode/client"
 import { Plugin } from "@opencode/plugin"
-import { fakeHost } from "../support/handlers.ts"
+import { fakeHost, OPTIONS } from "../support/handlers.ts"
 import type { Meeting } from "../support/fake.ts"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const VERSION = "2.4.5"
-const OPTIONS = { accounts: { work: {}, personal: {} } }
 /**
  * The work account's meetings, dated from the run's own clock: one settled three hours ago with attendees, a share
  * link and a summary, one settled five hours ago with none. The source lists a meeting once it started two hours ago

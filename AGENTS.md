@@ -113,7 +113,8 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
   consumer check, and proves a status read writes one account event per state change and none when it repeats.
 - `test/unit/manifest.test.ts` proves all 19 methods, the two sources, the effects and the handler table.
 - `test/unit/skills.test.ts` proves the frontmatter checks and that a broken file fails with `SCHEMA_VIOLATION`.
-- `test/unit/exports.test.ts` proves every name `src/` and `test/support/` exports is used outside its own file.
+- `test/unit/exports.test.ts` proves every name `src/`, `test/support/` or `scripts/` exports is imported by name from
+  another file.
 - `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.4.5 host and proves every shipped skill id
   is registered.
 - `test/fixture.test.ts` replays `fixtures/conformance.json`; `npm run fixtures` rebuilds it from the synthetic provider.
