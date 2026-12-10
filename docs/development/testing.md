@@ -57,7 +57,7 @@ npx plugin-kit docs
 ## The guards
 
 Two unit tests keep the sweep from growing back. `test/unit/exports.test.ts` reads the repository's own sources, `src/`,
-`test/` and `scripts/`, never `node_modules/` or a build output, and fails when a name `src/`, `test/support/` or
+`test/`, `scripts/` and `docs/`, never `node_modules/` or a build output, and fails when a name `src/`, `test/support/` or
 `scripts/` exports is not imported by name from another file: a name nothing imports is dead weight in the bundle, so
 it stays private. Its matches are real import clauses resolved to the importing file, not words in a comment or a
 same-named local, and `test/support/handlers.ts` is why: `OPTIONS` there is imported by `test/host/rpc.test.ts` precisely

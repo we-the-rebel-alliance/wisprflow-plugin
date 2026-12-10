@@ -7,7 +7,7 @@ import { createProvider, type Host } from "../../src/provider/client.ts"
 import { fakeHost, runtimeFor } from "../support/handlers.ts"
 import { NOW, PERSONAL } from "../support/fake.ts"
 
-const providerFor = (host = fakeHost()) => ({ host: host.host, provider: createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host: host.host }), calls: host.calls })
+const providerFor = (host = fakeHost()) => ({ provider: createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host: host.host }), calls: host.calls })
 
 const code = async (action: () => Promise<unknown>) => {
   try {
@@ -20,8 +20,10 @@ const code = async (action: () => Promise<unknown>) => {
 
 test("the owner is OpenCode's sign-in for the alias's server, and is never verified", async () => {
   const { provider } = providerFor()
-  assert.deepEqual(await provider.owner({ account: "work" }), { id: "wisprflow:credential:cred-work", label: "Wispr Flow (work)", verified: false })
-  assert.deepEqual(await provider.owner({ account: "personal" }), { id: "wisprflow:credential:cred-personal", label: "Wispr Flow (personal)", verified: false })
+  const work = await provider.probe({ account: "work" })
+  const personal = await provider.probe({ account: "personal" })
+  assert.deepEqual(work.owner, { id: "wisprflow:credential:cred-work", label: "Wispr Flow (work)", verified: false })
+  assert.deepEqual(personal.owner, { id: "wisprflow:credential:cred-personal", label: "Wispr Flow (personal)", verified: false })
 })
 
 test("probe names the source, the account and the owner, and reads no content", async () => {
@@ -50,7 +52,6 @@ test("a page reads through the account's own server and tool, and only that acco
 
 test("a server that needs a sign-in is NEEDS_SIGN_IN, and its account is needs_sign_in in status", async () => {
   const { provider } = providerFor(fakeHost({ status: { work: { status: "needs_auth" } }, signedIn: ["work", "personal"] }))
-  assert.equal(await code(() => provider.owner({ account: "work" })), "NEEDS_SIGN_IN")
   assert.equal(await code(() => provider.probe({ account: "work" })), "NEEDS_SIGN_IN")
   assert.deepEqual(await provider.signal({ account: "work" }), { state: "needs_sign_in" })
   assert.equal((await provider.signal({ account: "personal" })).state, "ready")
@@ -58,7 +59,7 @@ test("a server that needs a sign-in is NEEDS_SIGN_IN, and its account is needs_s
 
 test("a pending server is UNAVAILABLE, and status says error instead of ready", async () => {
   const { provider } = providerFor(fakeHost({ status: { work: { status: "pending" } }, signedIn: ["work", "personal"] }))
-  assert.equal(await code(() => provider.owner({ account: "work" })), "UNAVAILABLE")
+  assert.equal(await code(() => provider.probe({ account: "work" })), "UNAVAILABLE")
   const signal = await provider.signal({ account: "work" })
   assert.equal(signal.state, "error")
   assert.match(String(signal.reason), /still connecting/i)
@@ -68,7 +69,7 @@ test("a pending server is UNAVAILABLE, and status says error instead of ready", 
 test("a failed server is UNAVAILABLE with a redacted reason, and status says error", async () => {
   const { provider } = providerFor(fakeHost({ status: { work: { status: "failed", error: "the sign-in was refused at https://api.wisprflow.ai/callback?token=secret-value" } } }))
   const message = await provider
-    .owner({ account: "work" })
+    .probe({ account: "work" })
     .then(() => "")
     .catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
   assert.match(message, /^UNAVAILABLE: /)
@@ -85,10 +86,10 @@ test("a server that is missing or disabled is UNAVAILABLE, and status reports it
     activeConnection: async () => undefined,
   }
   const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host: missing })
-  assert.equal(await code(() => provider.owner({ account: "work" })), "UNAVAILABLE")
+  assert.equal(await code(() => provider.probe({ account: "work" })), "UNAVAILABLE")
   assert.equal((await provider.signal({ account: "work" })).state, "error")
   const disabled = providerFor(fakeHost({ status: { work: { status: "disabled" } } })).provider
-  assert.equal(await code(() => disabled.owner({ account: "work" })), "UNAVAILABLE")
+  assert.equal(await code(() => disabled.probe({ account: "work" })), "UNAVAILABLE")
 })
 
 test("a connected server with no search_meetings is UNAVAILABLE", async () => {

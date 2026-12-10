@@ -17,7 +17,6 @@ interface HostOptions {
   readonly status?: Readonly<Record<string, ServerStatus>>
   /** Each alias's meetings; the default is the work fixture and one personal meeting. */
   readonly meetings?: Readonly<Record<string, readonly Meeting[]>>
-  readonly pageSize?: number
   /** An alias whose `search_meetings` throws this message, as the vendor's tool can. */
   readonly fail?: Readonly<Record<string, string>>
 }
@@ -46,7 +45,7 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
     aliases.flatMap((alias) => {
       const state = options.status?.[alias]?.status ?? (signedIn.includes(alias) ? "connected" : "needs_auth")
       if (state !== "connected") return []
-      const search = wisprflow(options.pageSize ?? 2, meetings[alias] ?? [])
+      const search = wisprflow(2, meetings[alias] ?? [])
       return [
         {
           id: `${serverName(alias)}_search_meetings`,
@@ -74,12 +73,11 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
 }
 
 /** A runtime with the real manifest, the given host and a fixed clock. */
-export function runtimeFor(host: FakeHost = fakeHost(), overrides: Partial<HandlerRuntime> = {}): HandlerRuntime {
+export function runtimeFor(host: FakeHost = fakeHost()): HandlerRuntime {
   const plan = accountsOf(installed, OPTIONS)
   if (!plan.ok) throw new Error(plan.problems.join("; "))
   return {
     plugin: installed.plugin.name,
-    packageName,
     manifest: installed,
     version,
     hostVersion: "2.4.5",
@@ -87,7 +85,6 @@ export function runtimeFor(host: FakeHost = fakeHost(), overrides: Partial<Handl
     accountProblems: [],
     provider: createProvider({ plugin: installed.plugin.name, packageName, host: host.host }),
     clock: () => NOW,
-    ...overrides,
   }
 }
 

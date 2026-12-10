@@ -17,8 +17,6 @@ import type { Provider } from "../provider/client.ts"
 export interface HandlerRuntime {
   /** The plugin's id, as the manifest names it. */
   readonly plugin: string
-  /** The installed package name, which a page states. */
-  readonly packageName: string
   /** The validated manifest, which `status` reports from. */
   readonly manifest: Manifest
   /** The package version, which `status` reports. */
