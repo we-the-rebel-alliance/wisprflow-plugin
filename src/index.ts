@@ -1,7 +1,7 @@
 /**
  * The plugin's one entry: `Plugin.define({ id, setup })`, the host gate, the accounts, the skills and one `register` call.
  *
- * `register` wires doors 1–3 from `handlers`, resolves accounts, generates the access rules and builds the one bus
+ * `register` wires doors 1 to 3 from `handlers`, resolves accounts, generates the access rules and builds the one bus
  * writer from the manifest's events; it does not register skills, so `readSkills` reads `skills/<name>/SKILL.md` and
  * `registerSkills` adds them. This file never calls `ctx.tool`, `ctx.rpc` or `ctx.permission` itself; the host
  * functions it passes to the provider are reads (`ctx.tool.list`, `ctx.mcp.list`, the active sign-in), not door code.
@@ -38,7 +38,6 @@ export default Plugin.define({
 
     const handlers = handlersFor({
       plugin: manifest.plugin.name,
-      packageName,
       manifest,
       version,
       hostVersion: context.app.version,

@@ -52,7 +52,8 @@ src/provider/meetings.ts  the meetings page, cursor, windows and screening
 src/manifest.ts           reads package.json capabilities and checks it with the contract
 test/unit/                handlers, provider, accounts, manifest, host gate, skills, the meetings page, the docs and
                           the exports guard
-test/host/                the built bundle in the embedded OpenCode 2.4.5 host: every skill is registered
+test/host/                the built bundle in the embedded OpenCode 2.4.5 host: the skills, the MCP servers and the
+                          RPC door
 test/support/             the synthetic host, the fixture data, the temporary data home and the host wait
 test/fixture.test.ts      replays fixtures/conformance.json through the handlers
 test/pack/                the packed tarball installed and started in OpenCode 2.4.5
@@ -113,10 +114,13 @@ scripts/record-fixture.mjs rebuilds the synthetic provider's recorded fixture
   consumer check, and proves a status read writes one account event per state change and none when it repeats.
 - `test/unit/manifest.test.ts` proves all 19 methods, the two sources, the effects and the handler table.
 - `test/unit/skills.test.ts` proves the frontmatter checks and that a broken file fails with `SCHEMA_VIOLATION`.
-- `test/unit/exports.test.ts` proves every name `src/`, `test/support/` or `scripts/` exports is imported by name from
-  another file.
-- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.4.5 host and proves every shipped skill id
-  is registered.
+- `test/unit/accounts.test.ts` and `test/unit/host.test.ts` prove the MCP wiring per alias and the host gate.
+- `test/unit/exports.test.ts` and `test/unit/docs.test.ts` are the guards: an export nothing imports, and a page that
+  names an untested OpenCode release or a skill code `src/skills.ts` does not throw.
+- `test/unit/dependencies.test.ts` and `test/unit/notice.test.ts` hold the lockfile's advisory floor and the bundled
+  packages' licences.
+- `test/host/` loads the built bundle in the embedded OpenCode 2.4.5 host: every shipped skill is registered, each
+  alias's MCP server is registered, and a populated page crosses the RPC door.
 - `test/fixture.test.ts` replays `fixtures/conformance.json`; `npm run fixtures` rebuilds it from the synthetic provider.
 - `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.4.5 with it.
 

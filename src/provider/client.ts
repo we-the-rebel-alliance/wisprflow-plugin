@@ -63,8 +63,6 @@ export interface Provider {
   list(input: { readonly account: string; readonly input: Record<string, unknown>; readonly now: number; readonly call: CallContext }): Promise<MeetingsList>
   /** The signed-in owner of one account, and no content. */
   probe(input: { readonly account: string }): Promise<ProbeResult>
-  /** The owner every page and probe names. */
-  owner(input: { readonly account: string }): Promise<EventsOwner>
   /** One account's state for `status`; never throws. */
   signal(input: { readonly account: string }): Promise<AccountSignal>
 }
@@ -165,10 +163,6 @@ export function createProvider(options: { readonly plugin: string; readonly pack
   const nameOf = (account: string) => accountName(options.plugin, account)
 
   return {
-    async owner({ account }) {
-      return ownerFor(options.host, nameOf(account))
-    },
-
     async page({ account, input, now, call }) {
       const owner = await ownerFor(options.host, nameOf(account))
       return listEvents(searcherFor(options.host, nameOf(account), call), owner, account, options.packageName, input, now)

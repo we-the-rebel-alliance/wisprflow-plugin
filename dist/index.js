@@ -21169,9 +21169,6 @@ function searcherFor(host2, name, call) {
 function createProvider(options) {
   const nameOf = (account) => accountName(options.plugin, account);
   return {
-    async owner({ account }) {
-      return ownerFor(options.host, nameOf(account));
-    },
     async page({ account, input, now, call }) {
       const owner = await ownerFor(options.host, nameOf(account));
       return listEvents(searcherFor(options.host, nameOf(account), call), owner, account, options.packageName, input, now);
@@ -21398,7 +21395,7 @@ function readSkills(directory = SKILLS) {
     return { id: name, name: parsed.name, description: parsed.description, path: join2(directory, name, "SKILL.md"), content: parsed.content };
   });
 }
-async function registerSkills(context, skills = readSkills()) {
+async function registerSkills(context, skills) {
   return context.skill.transform((editor) => {
     for (const skill of skills) {
       editor.add({
@@ -21429,7 +21426,6 @@ var src_default = Plugin.define({
     };
     const handlers = handlersFor({
       plugin: manifest.plugin.name,
-      packageName,
       manifest,
       version: version2,
       hostVersion: context.app.version,

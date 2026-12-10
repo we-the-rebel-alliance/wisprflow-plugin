@@ -98,11 +98,11 @@ export function readSkills(directory = SKILLS): SkillFile[] {
 
 /**
  * Register the checked skills with the host. The transform's `dispose` is the setup cleanup, like every other
- * registration. A plugin that adds a skill directory calls this once, from `setup`.
+ * registration. A plugin that adds a skill directory calls this once, from `setup`, with what `readSkills` returned.
  */
 export async function registerSkills(
   context: Plugin.Context,
-  skills: readonly SkillFile[] = readSkills(),
+  skills: readonly SkillFile[],
 ): Promise<Awaited<ReturnType<Plugin.Context["skill"]["transform"]>>> {
   return context.skill.transform((editor) => {
     for (const skill of skills) {
