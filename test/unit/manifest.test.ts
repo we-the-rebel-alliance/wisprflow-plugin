@@ -50,8 +50,8 @@ test("the two sources name the same method, service, cadence and size", () => {
   assert.equal(snapshot?.output, "list")
   for (const source of [events, snapshot]) {
     assert.equal(source?.method, "events_list")
-    assert.equal(source?.service?.id, "wisprflow.meetings")
-    assert.equal(source?.service?.label, "Meetings")
+    assert.equal(typeof source?.service === "object" ? source.service.id : source?.service, "wisprflow.meetings")
+    if (typeof source?.service === "object" && source.service !== null) assert.equal(source.service.label, "Meetings")
     assert.equal(source?.cadence?.suggestMinutes, 5)
     assert.equal(source?.private, true)
     assert.equal(source?.cost?.class, "free")

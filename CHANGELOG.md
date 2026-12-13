@@ -1,5 +1,8 @@
 # Changelog
 
+- Unreleased: `plugin-contract` moves to `v0.5.0`, commit `998140ecede77730e394dbde4dbdbc5fdb253557`, over
+  `git+https://`, passing `{ telemetry: { version } }` to `register(...)`.
+
 ## 0.0.10 (2026-12-08)
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

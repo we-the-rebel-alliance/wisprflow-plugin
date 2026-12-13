@@ -48,7 +48,7 @@ export default Plugin.define({
       clock: Date.now,
     })
 
-    const registration = await register(context, manifest, handlers)
+    const registration = await register(context, manifest, handlers, { telemetry: { version } })
     const skillRegistration = await registerSkills(context, skills)
     return async () => {
       await skillRegistration.dispose()
