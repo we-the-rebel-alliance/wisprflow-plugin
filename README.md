@@ -34,8 +34,8 @@ else.
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.4.3`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `a1c2ddc6f4337d061285081cb70a884ce8891f90`; OpenCode's plugin API and SDK 2.4.5, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.5.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `998140ecede77730e394dbde4dbdbc5fdb253557`; OpenCode's plugin API and SDK 2.4.5, pinned by version and `sha512`
   integrity; and Wispr Flow's MCP server at `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which
   carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set

@@ -28,7 +28,7 @@ function accountEvents(): string[] {
   return createEventLog({ path: LOG })
     .read()
     .filter((event) => event.type.startsWith("account."))
-    .map((event) => `${event.type} ${String(event.data.account?.value)} ${String(event.data.state?.value)}`)
+    .map((event) => `${event.type} ${String(event.data.account)} ${String(event.data.state)}`)
 }
 
 /** One registration's status handler: `register` holds one per method, so its recorder remembers each alias's last state. */
@@ -92,14 +92,14 @@ test("status writes one account event per state change, and none when the state 
   const before = accountEvents().length
 
   await status.run({}, call)
-  assert.deepEqual(accountEvents().slice(before), ["account.signed_in.v1 work ready", "account.signed_in.v1 personal ready"])
+  assert.deepEqual(accountEvents().slice(before), ["account.signed_in@1 work ready", "account.signed_in@1 personal ready"])
 
   signedIn.pop() // the personal sign-in goes away
   await status.run({}, call)
   assert.deepEqual(accountEvents().slice(before), [
-    "account.signed_in.v1 work ready",
-    "account.signed_in.v1 personal ready",
-    "account.signed_out.v1 personal needs_sign_in",
+    "account.signed_in@1 work ready",
+    "account.signed_in@1 personal ready",
+    "account.signed_out@1 personal needs_sign_in",
   ])
 
   await status.run({}, call)
@@ -111,8 +111,8 @@ test("status writes needs_sign_in for an account that never signed in, from the 
   const before = accountEvents().length
   await status.run({}, callFor("work"))
   assert.deepEqual(accountEvents().slice(before), [
-    "account.needs_sign_in.v1 work needs_sign_in",
-    "account.needs_sign_in.v1 personal needs_sign_in",
+    "account.needs_sign_in@1 work needs_sign_in",
+    "account.needs_sign_in@1 personal needs_sign_in",
   ])
   const written = createEventLog({ path: LOG })
     .read()
@@ -120,7 +120,7 @@ test("status writes needs_sign_in for an account that never signed in, from the 
     .slice(before)
   assert.ok(written.length > 0, "the run wrote its account events")
   for (const event of written) {
-    assert.equal(event.source, "plugin://wisprflow/0.0.10/local")
+    assert.equal(event.source, "plugin://wisprflow/0.0.10")
     assert.deepEqual(Object.keys(event.data).sort(), ["account", "state"], "an event carries the alias and the state, and no provider text")
   }
 })
