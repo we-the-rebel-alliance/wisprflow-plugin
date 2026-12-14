@@ -1,4 +1,4 @@
-// The shipped bundle in the real embedded OpenCode 2.4.5 host: every `skills/<name>/SKILL.md` the package ships is
+// The shipped bundle in the real embedded OpenCode 2.5.1 host: every `skills/<name>/SKILL.md` the package ships is
 // registered after the plugin loads, and the doors are wired (the plugin tools, the default access rules on every
 // built-in agent, and the status method over RPC). Run by `npm run test:host`.
 import "../support/data-home.ts"
@@ -23,7 +23,7 @@ type Client = Omit<OpenCodeClient, "plugin"> & {
 }
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
-const VERSION = "2.4.5"
+const VERSION = "2.5.1"
 /** The skills the package ships, read from the files rather than from the plugin's own loader. */
 function expectedSkills(): { name: string; description: string }[] {
   const directory = join(root, "skills")
@@ -61,7 +61,7 @@ const holds = (rules: readonly { action: string; resource: string; effect: strin
 
 after(() => rmSync(ROOT, { recursive: true, force: true }))
 
-describe("the built bundle in the embedded OpenCode 2.4.5 host", () => {
+describe("the built bundle in the embedded OpenCode 2.5.1 host", () => {
   const work = join(ROOT, "work")
   const location = { directory: work }
   // A second, real plugin lends its setup context: the tests read the host's own tool list, which the client does not expose.
@@ -171,8 +171,8 @@ describe("the built bundle in the embedded OpenCode 2.4.5 host", () => {
     const status = answer.output as StatusAnswer
     assert.ok(status, "status answers")
     assert.equal(status.name, "wisprflow")
-    assert.equal(status.version, "0.0.10")
-    assert.deepEqual(status.host, { version: VERSION, range: ">=2.4.1 <2.5.0", tested: [VERSION] })
+    assert.equal(status.version, "0.0.11")
+    assert.deepEqual(status.host, { version: VERSION, range: ">=2.4.5 <2.6.0", tested: [VERSION] })
     assert.deepEqual(
       status.accounts.map((account) => account.alias),
       ["default"],

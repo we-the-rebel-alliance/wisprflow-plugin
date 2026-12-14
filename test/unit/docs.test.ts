@@ -58,9 +58,10 @@ interface Job {
   readonly steps?: readonly { readonly run?: string; readonly uses?: string }[]
 }
 
-/** The organisation's reusable workflows, and the commit this repository reviewed. */
+/** The organisation's reusable workflows, and the refs this repository calls them at. */
 const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows"
-const PIN = "9845d9676dc7424f09171cec82ebefa97e77b88a"
+const CI_REF = "master"
+const RELEASE_PIN = "df619fa03ec7fcd69cf0c415170edc204c6418b9"
 
 function headings(markdown: string): string[] {
   return [...markdown.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]?.trim() ?? "")
@@ -173,8 +174,8 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
 
   const plugin = workflow.jobs?.plugin
   assert.ok(plugin !== undefined, "the calling job is named plugin, never ci: a called workflow reports plugin / ci")
-  assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${PIN}`)
-  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true })
+  assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${CI_REF}`)
+  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.5.1" })
   assert.equal(plugin["runs-on"], undefined, "a called workflow's runner comes from its with")
 
   const pack = workflow.jobs?.pack
@@ -191,10 +192,15 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
   assert.equal(brand["runs-on"], "boxd-public")
   assert.ok(brand.steps?.some((step) => step.run === "npm run check:brand"), "the brand job runs the brand guard")
 
+  const repoCheck = workflow.jobs?.["repo-check"]
+  assert.ok(repoCheck !== undefined, "the repository standard is a job of its own")
+  assert.equal(repoCheck.uses, `${REUSABLE}/reusable-repository-check.yml@${CI_REF}`)
+  assert.deepEqual(repoCheck.with, { runner: "boxd-public", kind: "plugin" })
+
   const ci = workflow.jobs?.ci
   assert.ok(ci !== undefined)
   assert.equal(ci.if, "always()")
-  assert.deepEqual(ci.needs, ["plugin", "pack", "docs", "brand"])
+  assert.deepEqual(ci.needs, ["plugin", "pack", "docs", "brand", "repo-check"])
   const gate = ci.steps?.[0]?.run ?? ""
   assert.match(gate, /for result in \$RESULTS; do/, "the gate compares every needed job's result")
   assert.match(gate, /if \[ "\$result" != "success" \]; then/, "the gate fails on any result that is not success")
@@ -226,7 +232,7 @@ test("the Release calls the reusable release workflow with contents: write, and 
   assert.deepEqual(Object.keys(workflow.on ?? {}), ["push"])
   const release = workflow.jobs?.release
   assert.ok(release !== undefined)
-  assert.equal(release.uses, `${REUSABLE}/reusable-plugin-release.yml@${PIN}`)
+  assert.equal(release.uses, `${REUSABLE}/reusable-plugin-release.yml@${RELEASE_PIN}`)
   assert.deepEqual(release.with, { runner: "boxd-public" })
   assert.deepEqual(release.permissions, { contents: "write" })
   assert.match(text, /sha256sum -c SHA256SUMS/, "the release names the bare-filename check the reusable workflow runs")
@@ -319,8 +325,8 @@ test("the docs name the tested OpenCode release, and no other, outside the suppo
       readonly capabilities: { readonly plugin: { readonly host: { readonly opencode: string; readonly tested: readonly string[] } } }
     }
   ).capabilities.plugin.host
-  assert.deepEqual([...tested], ["2.4.5"], "the manifest tests one OpenCode release")
-  assert.match(range, /^>=2\.4\.\d+ <2\.5\.0$/, "the supported range is stated in the manifest")
+  assert.deepEqual([...tested], ["2.5.1"], "the manifest tests one OpenCode release")
+  assert.match(range, /^>=2\.4\.5 <2\.6\.0$/, "the supported range is stated in the manifest")
   // The range legitimately names its floor's patch release; nothing else may name another one.
   const stale: string[] = []
   for (const file of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "mkdocs.yml", ...markdownPages("docs")]) {

@@ -6,7 +6,8 @@
  * after `register` returns.
  *
  * One recorder is built here and given every status list: it writes the account event a state change earns, in the same
- * log `register` writes, and a state that repeats writes nothing.
+ * log `register` writes, and a state that repeats writes nothing. Each record carries the call's trace context, so an
+ * account event continues the host's trace instead of starting a root one.
  */
 import { accountStatuses, createAccountTelemetry, redactReason, STATUS_SCHEMA, statusAnswer, type AccountSignal } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
@@ -32,7 +33,10 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
         problems.push(`the ${failure[0]} account is in error: ${reason}`)
       }
       const accounts = accountStatuses(runtime.accounts, signals)
-      accountEvents.record(accounts)
+      accountEvents.record(accounts, {
+        traceparent: call.traceparent,
+        ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+      })
       return statusAnswer({
         manifest: runtime.manifest,
         version: runtime.version,

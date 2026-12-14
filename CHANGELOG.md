@@ -1,7 +1,27 @@
 # Changelog
 
-- Unreleased: `plugin-contract` moves to `v0.5.0`, commit `998140ecede77730e394dbde4dbdbc5fdb253557`, over
-  `git+https://`, passing `{ telemetry: { version } }` to `register(...)`.
+## 0.0.11 (2026-12-14)
+
+Moves the plugin to OpenCode 2.5.1 and plugin-contract v0.6.0, and applies the repository standard in Decision 0058. No
+method, schema or action changes: the reads, the 16 Wispr Flow MCP tools and the two skills are the same.
+
+- **OpenCode 2.5.1:** `@opencode/plugin` and `@opencode/sdk` move from 2.4.5 to 2.5.1, and
+  `capabilities.plugin.host.tested` names `2.5.1`. The host range becomes `>=2.4.5 <2.6.0`, so a 2.4.5 install still
+  starts and a 2.6.0 host is `HOST_UNTESTED`. The host and pack suites boot the real 2.5.1 host, the conformance
+  fixture and the status assertions follow, and CI installs the pushed commit on 2.5.1.
+- **plugin-contract v0.6.0:** the pin moves from `v0.5.0` to `v0.6.0`, commit
+  `b3af392c48abf670a85706b13230af0db119d63e`, over `git+https://`. `register` receives
+  `{ telemetry: { version } }`, and `dist/index.js` and `NOTICE` are rebuilt from the new release.
+- **Traced account events:** `status` passes the call's `traceparent` and `tracestate` to
+  `createAccountTelemetry().record`, so an `account.*@1` record continues the host's trace instead of starting a root
+  one.
+- **Decision 0058:** `LICENSE` names `we-the-rebel-alliance` as the copyright holder; the README carries the managed
+  header; `AGENTS.md` carries the managed `## Organisation baseline` block within its 120-line budget; and the
+  organisation's `CODEOWNERS` and `actionlint.yaml` replace the local copies. `ci.yml` calls the reusable plugin CI and
+  the reusable repository check at `master`, with `opencode-version: "2.5.1"` and the `repo-check` job in `ci.needs`;
+  `release.yml` pins the reusable plugin release to `df619fa03ec7fcd69cf0c415170edc204c6418b9`.
+- **Version:** `package.json`, `package-lock.json`, the bundle, the conformance fixture and every install pin in the
+  README and the docs name 0.0.11.
 
 ## 0.0.10 (2026-12-08)
 

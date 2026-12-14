@@ -1,4 +1,4 @@
-// The packed tarball, installed and started in the real OpenCode 2.4.5 host.
+// The packed tarball, installed and started in the real OpenCode 2.5.1 host.
 //
 // `opencode plugin add` refuses a local path with exit 1 ("Plugin target must be an npm registry package or Git package specifier"),
 // so the test installs the tarball with npm into an isolated project and names the installed package in the project's
@@ -6,7 +6,7 @@
 // starts `opencode serve` in an isolated home and offline environment, waits for the plugin to load, and calls the
 // status RPC.
 //
-// The host binary: OPENCODE_BIN when set, otherwise the `opencode` on PATH when it is 2.4.5, otherwise the release
+// The host binary: OPENCODE_BIN when set, otherwise the `opencode` on PATH when it is 2.5.1, otherwise the release
 // installed into a temp folder with scripts disabled.
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
@@ -20,7 +20,7 @@ import { after, test } from "node:test"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const work = realpathSync(mkdtempSync(join(realpathSync("/tmp"), "wisprflow-pack-")))
-const VERSION = "2.4.5"
+const VERSION = "2.5.1"
 
 after(() => rmSync(work, { recursive: true, force: true }), { timeout: 120_000 })
 
@@ -67,11 +67,11 @@ async function freePort(): Promise<number> {
   return port
 }
 
-/** The OpenCode 2.4.5 binary: the one the environment names, the one on PATH, or the release installed here. */
+/** The OpenCode 2.5.1 binary: the one the environment names, the one on PATH, or the release installed here. */
 function opencodeBinary(): string {
   const given = process.env.OPENCODE_BIN
   if (given) {
-    assert.equal(run(given, ["--version"], work).trim(), `opencode v${VERSION}`, "OPENCODE_BIN must be the 2.4.5 release")
+    assert.equal(run(given, ["--version"], work).trim(), `opencode v${VERSION}`, "OPENCODE_BIN must be the 2.5.1 release")
     return given
   }
   const onPath = spawnSync("opencode", ["--version"], { encoding: "utf8" })
@@ -90,7 +90,7 @@ interface Response {
   readonly body: Record<string, unknown>
 }
 
-test("the packed tarball installs and starts in OpenCode 2.4.5", { timeout: 300_000 }, async () => {
+test("the packed tarball installs and starts in OpenCode 2.5.1", { timeout: 300_000 }, async () => {
   // A fresh bundle: the package has no prepare or lifecycle hook, and a stale dist/ must never be packed.
   run(process.execPath, [join(root, "scripts", "bundle.mjs")], root)
   const packed = run("npm", ["pack", "--ignore-scripts", "--pack-destination", work], root).trim().split("\n").at(-1)
@@ -100,7 +100,7 @@ test("the packed tarball installs and starts in OpenCode 2.4.5", { timeout: 300_
   const project = join(work, "project")
   mkdirSync(project)
   writeFileSync(join(project, "package.json"), JSON.stringify({ name: "wisprflow-pack-probe", private: true, type: "module" }))
-  run("npm", ["install", join(work, packed), "@opencode/plugin@2.4.5", "--ignore-scripts", "--no-audit", "--no-fund"], project)
+  run("npm", ["install", join(work, packed), "@opencode/plugin@2.5.1", "--ignore-scripts", "--no-audit", "--no-fund"], project)
   const installed = join(project, "node_modules", "@we-the-rebel-alliance", "wisprflow-plugin")
   assert.deepEqual(
     run("node", ["-e", `import("@we-the-rebel-alliance/wisprflow-plugin/server").then((m) => console.log(m.default.id, typeof m.default.setup))`], project).trim(),
@@ -188,8 +188,8 @@ test("the packed tarball installs and starts in OpenCode 2.4.5", { timeout: 300_
     assert.equal(status.ok, true, JSON.stringify(status.body))
     const output = status.body.output as Record<string, unknown>
     assert.equal(output.name, "wisprflow")
-    assert.equal(output.version, "0.0.10")
-    assert.deepEqual(output.host, { version: VERSION, range: ">=2.4.1 <2.5.0", tested: [VERSION] })
+    assert.equal(output.version, "0.0.11")
+    assert.deepEqual(output.host, { version: VERSION, range: ">=2.4.5 <2.6.0", tested: [VERSION] })
     assert.deepEqual((output.accounts as { alias: string }[]).map((account) => account.alias), ["default"])
     assert.ok(["needs_sign_in", "error"].includes(String(output.state)))
     assert.ok(Array.isArray(output.unguardedAgents))

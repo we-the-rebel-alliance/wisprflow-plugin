@@ -1,8 +1,9 @@
 name: CI
 
-# The organisation's reusable plugin CI, pinned at the commit this repository reviewed, runs the code gate: lint,
-# the brand guard, typecheck, the committed bundle, the unit, host and fixture tests, and plugin-kit's conformance and
-# docs checks. Its actionlint job lints every workflow with `.github/actionlint.yaml`, which declares the org runners.
+# The organisation's reusable plugin CI, called at `master`, runs the code gate: lint, the brand guard, typecheck, the
+# committed bundle, the unit, host and fixture tests, and plugin-kit's conformance and docs checks. It also installs the
+# pushed commit in OpenCode 2.5.1. Its actionlint job lints every workflow with `.github/actionlint.yaml`, which
+# declares the org runners.
 #
 # The required check is named exactly `ci` (decision 0011), and a called workflow's jobs report as
 # `<caller> / <callee>`, so the calling job is `plugin` and a top-level `ci` job needs it. `ci` compares every result,
@@ -10,7 +11,8 @@ name: CI
 #
 # The pack test is not part of the reusable check, which stops at `npm test`, so it stays a job of its own. The docs
 # job builds the site with `mkdocs build --strict` and proves it carries its own OpenMono and Inter faces, and the
-# brand job keeps the runtime and reading surface free of another product's name. `ci` needs all four.
+# brand job keeps the runtime and reading surface free of another product's name. `repo-check` runs the organisation's
+# repository standard (decision 0058). `ci` needs every job.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
@@ -40,12 +42,13 @@ concurrency:
 jobs:
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master
     with:
       runner: boxd-public
       install: true
+      opencode-version: "2.5.1"
 
-  # The packed tarball, installed and started in OpenCode 2.4.5. `npm run check` runs it after `npm test`, and the
+  # The packed tarball, installed and started in OpenCode 2.5.1. `npm run check` runs it after `npm test`, and the
   # reusable check does not, so this job keeps it in the gate.
   pack:
     name: pack
@@ -106,11 +109,21 @@ jobs:
           persist-credentials: false
       - run: npm run check:brand
 
+  # The organisation's repository standard (decision 0058): the README's managed header and sections, the AGENTS.md
+  # baseline and its budget, CODEOWNERS, the docs' OpenMono pins, the workflow pins and the house style. The owner runs
+  # the same check locally with `repo-check --local`.
+  repo-check:
+    name: repo-check
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master
+    with:
+      runner: boxd-public
+      kind: plugin
+
   # The one check the branch rule requires (`ci`): it passes only when every job above passed.
   ci:
     name: ci
     if: always()
-    needs: [plugin, pack, docs, brand]
+    needs: [plugin, pack, docs, brand, repo-check]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:

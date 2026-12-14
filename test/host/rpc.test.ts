@@ -1,4 +1,4 @@
-// `events_list` over OpenCode 2.4.5's real RPC door, with the synthetic Wispr Flow account the unit tests use.
+// `events_list` over OpenCode 2.5.1's real RPC door, with the synthetic Wispr Flow account the unit tests use.
 //
 // The page schema carries `pattern` keywords, and OpenCode refuses to encode an RPC answer against a schema it does
 // not trust. `plugin-contract` attaches its Standard Schema validator to every RPC output schema, so the page crosses
@@ -18,7 +18,7 @@ import { fakeHost, OPTIONS } from "../support/handlers.ts"
 import type { Meeting } from "../support/fake.ts"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
-const VERSION = "2.4.5"
+const VERSION = "2.5.1"
 /**
  * The work account's meetings, dated from the run's own clock: one settled three hours ago with attendees, a share
  * link and a summary, one settled five hours ago with none. The source lists a meeting once it started two hours ago
@@ -82,7 +82,7 @@ async function bundledPlugin(): Promise<Plugin.Plugin> {
   })
 }
 
-describe("events_list over the OpenCode 2.4.5 RPC door", () => {
+describe("events_list over the OpenCode 2.5.1 RPC door", () => {
   const work = join(ROOT, "work")
   const location = { directory: work }
   let client: Client
