@@ -28,7 +28,7 @@
     "wisprflow.meetings": {
       "cases": [
         {
-          "name": "<redacted:personal>",
+          "name": "the work account meetings",
           "input": {
             "source": "wisprflow",
             "account": "work",
@@ -214,7 +214,7 @@
           }
         },
         {
-          "name": "<redacted:personal>",
+          "name": "the personal account meeting",
           "input": {
             "source": "wisprflow",
             "account": "personal",
@@ -259,7 +259,7 @@
           }
         },
         {
-          "name": "<redacted:personal>",
+          "name": "an empty window",
           "input": {
             "source": "wisprflow",
             "account": "work",
@@ -283,7 +283,7 @@
           }
         },
         {
-          "name": "<redacted:personal>",
+          "name": "a cursor from another account is refused",
           "input": {
             "source": "wisprflow",
             "account": "personal",
@@ -293,7 +293,7 @@
           "refuses": "CURSOR_INVALID: The cursor was not issued for this source and account. Next step: Pass a cursor from a previous result for the same account, or start again with since."
         },
         {
-          "name": "<redacted:personal>",
+          "name": "an unknown source is refused",
           "input": {
             "source": "other",
             "account": "work"
@@ -404,12 +404,12 @@
     "emitted": [],
     "status": {
       "name": "wisprflow",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "host": {
-        "version": "2.4.5",
-        "range": ">=2.4.1 <2.5.0",
+        "version": "2.5.1",
+        "range": ">=2.4.5 <2.6.0",
         "tested": [
-          "2.4.5"
+          "2.5.1"
         ]
       },
       "state": "ready",

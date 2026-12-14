@@ -1,9 +1,40 @@
 # Wispr Flow
 
+<!-- header:start -->
+<!-- header:meta {"title":"Wispr Flow","tagline_1":"Wispr Flow meetings and notes in OpenCode.","tagline_2":"Transcripts, summaries, Scratchpad and calendar.","strip":"plugin-contract \u00b7 MCP \u00b7 OpenMono docs","licence":"MIT","lang":"TypeScript","has_release":true} -->
+
+<div align="center">
+
 [![ci](https://github.com/we-the-rebel-alliance/wisprflow-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/wisprflow-plugin/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/wisprflow-plugin)](https://github.com/we-the-rebel-alliance/wisprflow-plugin/releases)
-[![docs](https://img.shields.io/badge/docs-MkDocs%20Material-blue)](https://we-the-rebel-alliance.github.io/wisprflow-plugin/)
-[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg)](https://we-the-rebel-alliance.github.io/wisprflow-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/wisprflow-plugin?include_prereleases&label=release&logo=github)](https://github.com/we-the-rebel-alliance/wisprflow-plugin/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![runtime](https://img.shields.io/badge/runtime-TypeScript-orange.svg)](#development)
+
+</div>
+
+```text
+__        ___                  _____ _
+\ \      / (_)___ _ __  _ __  |  ___| | _____      __
+ \ \ /\ / /| / __| '_ \| '__| | |_  | |/ _ \ \ /\ / /
+  \ V  V / | \__ \ |_) | |    |  _| | | (_) \ V  V /
+   \_/\_/  |_|___/ .__/|_|    |_|   |_|\___/ \_/\_/
+                 |_|
+
+   Wispr Flow meetings and notes in OpenCode.
+   Transcripts, summaries, Scratchpad and calendar.
+```
+
+<div align="center">
+
+**Wispr Flow meetings and notes in OpenCode. Transcripts, summaries, Scratchpad and calendar.**
+plugin-contract · MCP · OpenMono docs
+
+[Docs](https://we-the-rebel-alliance.github.io/wisprflow-plugin/) · [Quickstart](#30-second-start) · [Contract](docs/reference/contract.md) · [Development](#development) · [Security](https://github.com/we-the-rebel-alliance/wisprflow-plugin/security/policy)
+
+</div>
+
+<!-- header:end -->
 
 Wispr Flow's Notetaker meetings in OpenCode, for people and teams whose meetings Wispr Flow records: one Wispr Flow
 account per alias, each meeting as an event for an app or an automation, and Wispr Flow's own MCP tools for everything
@@ -34,10 +65,10 @@ else.
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.5.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `998140ecede77730e394dbde4dbdbc5fdb253557`; OpenCode's plugin API and SDK 2.4.5, pinned by version and `sha512`
-  integrity; and Wispr Flow's MCP server at `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which
-  carries no version pin.
+- **Consumes:** plugin-contract at `v0.6.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `b3af392c48abf670a85706b13230af0db119d63e`; OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
+  integrity, with the host range `>=2.4.5 <2.6.0` tested on 2.5.1; and Wispr Flow's MCP server at
+  `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
   pins the release. `deploy` pins that release in its environments but does not run the plugin itself.
 
@@ -59,12 +90,12 @@ else.
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.10
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.11
 opencode mcp auth wisprflow
 ```
 
 Ask the agent to list your latest meetings, or call `status` to see every alias. The plugin needs OpenCode
-`>=2.4.1 <2.5.0`; it is tested on 2.4.5.
+`>=2.4.5 <2.6.0`; it is tested on 2.5.1.
 
 ## Documentation
 
@@ -139,7 +170,7 @@ None.
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
@@ -157,10 +188,11 @@ python3 -m venv .venv
 ```
 
 `npm run check` runs Biome, the brand guard, the type check, the bundle, the unit, host and fixture tests, the pack
-test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow, pinned at
-the commit this repository reviewed: `check` runs the same steps, `docs` builds this site, `actionlint` lints every
-workflow and `install` installs the pushed commit in OpenCode. A `pack` job runs the packed tarball, a `docs` job proves
-the built site carries its own faces, and a `brand` job runs the brand guard. The required `ci` job needs them all.
+test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow at
+`master`: `check` runs the same steps, `docs` builds this site, `actionlint` lints every workflow and `install`
+installs the pushed commit in OpenCode 2.5.1. A `pack` job runs the packed tarball, a `docs` job proves the built site
+carries its own faces, a `brand` job runs the brand guard, and a `repo-check` job runs the organisation's repository
+standard (decision 0058). The required `ci` job needs them all.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
 
 ## Release

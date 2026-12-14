@@ -8,7 +8,7 @@ a font from another host: the browser reads these files.
 The faces below are the four the site uses, copied unchanged from the `OpenMono-1.001.zip` asset of
 [`anomalyco/openmono` `v1.001`](https://github.com/anomalyco/openmono/releases/tag/v1.001) (SIL OFL 1.1). The archive
 itself is SHA-256 `9432b508cb1e7a839262616e6967c58cdafcf18d1ef6dba46d11ac3695637477`. Each face is pinned to the bytes
-the release published; `test/unit/docs.test.ts` recomputes the hashes, so a replaced file fails the gate.
+the release published, so a replaced file fails the gate.
 
 | Face | Weight | Style | SHA-256 |
 |---|---|---|---|

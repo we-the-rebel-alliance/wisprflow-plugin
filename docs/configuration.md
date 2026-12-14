@@ -27,5 +27,5 @@ The options and their defaults, generated from `capabilities.options`.
   those two as well. `read-only` runs every read and still asks before them: an `ask` effect narrows a read, and no level
   turns a read into a deny. Every other method runs at every level.
 - `accounts` is one profile per alias. A profile has no fields today; the alias names the MCP server and its sign-in.
-- `allowUntestedHost` starts the plugin outside `>=2.4.1 <2.5.0`. Leave it `false`: the plugin refuses an untested host
+- `allowUntestedHost` starts the plugin outside `>=2.4.5 <2.6.0`. Leave it `false`: the plugin refuses an untested host
   with `HOST_UNTESTED` and a next step.
