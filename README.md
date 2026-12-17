@@ -65,8 +65,8 @@ else.
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.6.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `b3af392c48abf670a85706b13230af0db119d63e`; OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.8.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff`; OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
   integrity, with the host range `>=2.4.5 <2.6.0` tested on 2.5.1; and Wispr Flow's MCP server at
   `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
@@ -114,6 +114,7 @@ The declaration below is generated from the manifest.
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `events_list` | read | optional | `search_meetings` |
 | `mcp:get_calendar_event` | read | none | `get_calendar_event` |

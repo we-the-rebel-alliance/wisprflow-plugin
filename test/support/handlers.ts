@@ -109,7 +109,7 @@ export function callFor(account: string, unguardedAgents: () => Promise<Unguarde
 /** Run one handler with an account and the input `register` would pass. */
 export async function run(
   runtime: HandlerRuntime,
-  method: "status" | "probe" | "events_list",
+  method: "status" | "accounts_list" | "probe" | "events_list",
   input: Readonly<Record<string, unknown>>,
   account = "work",
   unguardedAgents?: () => Promise<UnguardedAgentsResult>,
