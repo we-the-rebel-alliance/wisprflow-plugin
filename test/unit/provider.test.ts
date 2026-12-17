@@ -134,6 +134,31 @@ test("the runtime the handlers use answers status with both aliases' owners", as
   assert.equal(answer.owner?.id, "wisprflow:credential:cred-work")
 })
 
+test("revoke clears only the targeted alias's cached owner without affecting other aliases", async () => {
+  let activeWork: { type: string; id: string; label: string } | undefined = { type: "credential", id: "cred-work", label: "Work User" }
+  const host: Host = {
+    tools: async () => [],
+    servers: async () => [
+      { name: "wisprflow-work", status: { status: "connected" }, integrationID: "int-wisprflow-work" },
+      { name: "wisprflow-personal", status: { status: "connected" }, integrationID: "int-wisprflow-personal" },
+    ],
+    activeConnection: async (integrationID: string) =>
+      integrationID === "int-wisprflow-work" ? activeWork : { type: "credential", id: "cred-personal", label: "Personal User" },
+  }
+  const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
+  await provider.probe({ account: "work" })
+  await provider.probe({ account: "personal" })
+
+  activeWork = undefined
+  provider.revoke("work")
+  const workInfo = await provider.accountInfo({ account: "work" })
+  const personalInfo = await provider.accountInfo({ account: "personal" })
+  assert.equal(workInfo.active, false)
+  assert.equal(workInfo.label, undefined)
+  assert.equal(personalInfo.active, true)
+  assert.equal(personalInfo.label, "Personal User")
+})
+
 /** The call context the provider passes to the vendor tool; the fake ignores all but the signal. */
 function call() {
   return { sessionID: "ses_test", agent: "build", messageID: "msg_test", id: "call_test", signal: new AbortController().signal, progress: async () => undefined }

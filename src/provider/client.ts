@@ -56,6 +56,16 @@ interface CallContext {
   progress(update?: Readonly<Record<string, unknown>>): Promise<void>
 }
 
+/** One configured account's non-secret summary for `accounts_list`. */
+export interface AccountListEntry {
+  readonly account: string
+  readonly server: string
+  readonly integrationID?: string
+  readonly credentialID?: string
+  readonly label?: string
+  readonly active: boolean
+}
+
 export interface Provider {
   /** One account's page of meetings, oldest first. */
   page(input: { readonly account: string; readonly input: unknown; readonly now: number; readonly call: CallContext }): Promise<EventsListResult>
@@ -67,6 +77,10 @@ export interface Provider {
   owner(input: { readonly account: string }): Promise<EventsOwner>
   /** One account's state for `status`; never throws. */
   signal(input: { readonly account: string }): Promise<AccountSignal>
+  /** Non-secret account summary for `accounts_list`, without mutating active credentials. */
+  accountInfo(input: { readonly account: string }): Promise<AccountListEntry>
+  /** Clear any cached per-alias state when an alias is disconnected/revoked, without affecting other aliases. */
+  revoke(alias: string): void
 }
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -163,34 +177,66 @@ function searcherFor(host: Host, name: string, call: CallContext): Search {
  */
 export function createProvider(options: { readonly plugin: string; readonly packageName: string; readonly host: Host }): Provider {
   const nameOf = (account: string) => accountName(options.plugin, account)
+  const knownOwners = new Map<string, EventsOwner>()
 
   return {
     async owner({ account }) {
-      return ownerFor(options.host, nameOf(account))
+      const owner = await ownerFor(options.host, nameOf(account))
+      knownOwners.set(account, owner)
+      return owner
     },
 
     async page({ account, input, now, call }) {
       const owner = await ownerFor(options.host, nameOf(account))
+      knownOwners.set(account, owner)
       return listEvents(searcherFor(options.host, nameOf(account), call), owner, account, options.packageName, input, now)
     },
 
     async list({ account, input, now, call }) {
-      await ownerFor(options.host, nameOf(account))
+      const owner = await ownerFor(options.host, nameOf(account))
+      knownOwners.set(account, owner)
       return meetingsList(searcherFor(options.host, nameOf(account), call), account, input, now)
     },
 
     async probe({ account }) {
-      return probeResult({ source: SOURCE, account, owner: await ownerFor(options.host, nameOf(account)) })
+      const owner = await ownerFor(options.host, nameOf(account))
+      knownOwners.set(account, owner)
+      return probeResult({ source: SOURCE, account, owner })
     },
 
     async signal({ account }) {
       const name = nameOf(account)
       try {
-        return { state: "ready", owner: await ownerFor(options.host, name) }
+        const owner = await ownerFor(options.host, name)
+        knownOwners.set(account, owner)
+        return { state: "ready", owner }
       } catch (error) {
         if (error instanceof SourceError && error.code === "NEEDS_SIGN_IN") return { state: "needs_sign_in" }
         return { state: "error", reason: redactReason(reasonOf(error)) }
       }
+    },
+
+    async accountInfo({ account }) {
+      const serverName = nameOf(account)
+      const server = (await options.host.servers().catch(() => [])).find((entry) => entry.name === serverName)
+      const integrationID = typeof server?.integrationID === "string" && server.integrationID !== "" ? server.integrationID : undefined
+      const connection = integrationID === undefined ? undefined : await options.host.activeConnection(integrationID).catch(() => undefined)
+      const credentialID = connection?.type === "credential" && typeof connection.id === "string" && connection.id !== "" ? connection.id : undefined
+      const cached = knownOwners.get(account)
+      const label = credentialID !== undefined ? labelOf(connection?.label) : cached?.label
+      const active = server?.status.status === "connected" && credentialID !== undefined
+      return {
+        account,
+        server: serverName,
+        ...(integrationID === undefined ? {} : { integrationID }),
+        ...(credentialID === undefined ? {} : { credentialID }),
+        ...(label === undefined ? {} : { label }),
+        active,
+      }
+    },
+
+    revoke(alias: string) {
+      knownOwners.delete(alias)
     },
   }
 }

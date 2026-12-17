@@ -4,15 +4,19 @@ import "../support/data-home.ts"
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
+import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import { findSource } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import { OUTPUTS } from "@we-the-rebel-alliance/plugin-contract/outputs"
+import { inlineOutputSchema, OUTPUTS } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { acceptAnswer } from "@we-the-rebel-alliance/plugin-contract/read"
 import { createEventLog } from "@we-the-rebel-alliance/plugin-contract/telemetry"
+import { ACCOUNTS_SCHEMA } from "../../src/handlers/accounts.ts"
 import { handlersFor } from "../../src/handlers/index.ts"
 import type { HandlerRuntime } from "../../src/handlers/index.ts"
-import { manifest } from "../../src/manifest.ts"
+import { manifest, packageName, version } from "../../src/manifest.ts"
+import { createProvider } from "../../src/provider/client.ts"
 import { DATA_HOME } from "../support/data-home.ts"
+import { NOW } from "../support/fake.ts"
 import { callFor, fakeHost, run, runtimeFor } from "../support/handlers.ts"
 
 const runtime = runtimeFor()
@@ -184,4 +188,80 @@ test("events_list keeps two aliases' pages apart", async () => {
   assert.equal(work.account, "work")
   assert.equal(personal.account, "personal")
   assert.deepEqual((personal.events as Record<string, unknown>[]).map((event) => event.external_id), ["p-01"])
+})
+
+test("accounts_list returns every configured alias with active state without mutating active credentials", async () => {
+  let activateCalls = 0
+  const states: Record<string, "connected" | "needs_auth"> = {
+    default: "connected",
+    work: "connected",
+    personal: "needs_auth",
+  }
+  const host = {
+    tools: async () => [],
+    servers: async () => [
+      { name: "wisprflow", status: { status: states.default ?? "needs_auth" }, integrationID: "int-wisprflow" },
+      { name: "wisprflow-work", status: { status: states.work ?? "needs_auth" }, integrationID: "int-wisprflow-work" },
+      { name: "wisprflow-personal", status: { status: states.personal ?? "needs_auth" }, integrationID: "int-wisprflow-personal" },
+    ],
+    activeConnection: async (integrationID: string) => {
+      if (integrationID === "int-wisprflow" && states.default === "connected") {
+        return { type: "credential", id: "cred-default", label: "Wispr Flow (default)" }
+      }
+      if (integrationID === "int-wisprflow-work" && states.work === "connected") {
+        return { type: "credential", id: "cred-work", label: "Wispr Flow (work)" }
+      }
+      return undefined
+    },
+    credential: {
+      activate: async () => {
+        activateCalls += 1
+      },
+    },
+  }
+  const plan = accountsOf(manifest, { accounts: { default: {}, work: {}, personal: {} } })
+  assert.equal(plan.ok, true)
+  if (!plan.ok) return
+  const provider = createProvider({ plugin: manifest.plugin.name, packageName, host })
+  const multiRuntime: HandlerRuntime = {
+    plugin: manifest.plugin.name,
+    packageName,
+    manifest,
+    version,
+    hostVersion: "2.5.1",
+    accounts: plan.value.accounts,
+    accountProblems: [],
+    provider,
+    clock: () => NOW,
+  }
+
+  const answer = (await run(multiRuntime, "accounts_list", {}, "default")) as {
+    accounts: Array<{ account: string; server: string; integrationID?: string; credentialID?: string; label?: string; active: boolean }>
+    trust: string
+  }
+  const compiled = inlineOutputSchema(ACCOUNTS_SCHEMA)
+  assert.equal(compiled.problem, undefined)
+  assert.equal(compiled.check?.(answer).ok, true)
+  assert.equal(activateCalls, 0)
+  assert.deepEqual(answer, {
+    accounts: [
+      { account: "default", server: "wisprflow", integrationID: "int-wisprflow", credentialID: "cred-default", label: "Wispr Flow (default)", active: true },
+      { account: "work", server: "wisprflow-work", integrationID: "int-wisprflow-work", credentialID: "cred-work", label: "Wispr Flow (work)", active: true },
+      { account: "personal", server: "wisprflow-personal", integrationID: "int-wisprflow-personal", active: false },
+    ],
+    trust: "untrusted",
+  })
+
+  // Disconnecting/revoking work affects only work.
+  states.work = "needs_auth"
+  provider.revoke("work")
+  const after = (await run(multiRuntime, "accounts_list", {}, "default")) as typeof answer
+  assert.equal(after.accounts[0]?.active, true)
+  assert.equal(after.accounts[1]?.active, false)
+  assert.equal(after.accounts[1]?.credentialID, undefined)
+  assert.equal(after.accounts[2]?.active, false)
+})
+
+test("accounts_list refuses extra input fields", async () => {
+  assert.equal(await codeOf(() => run(runtime, "accounts_list", { extra: "work" })), "INPUT_INVALID")
 })

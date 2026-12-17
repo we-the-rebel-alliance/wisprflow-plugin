@@ -51,7 +51,7 @@ published to npm; the docs site is published separately to GitHub Pages from `ma
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.6.0 | the tag in `package.json`, and commit `b3af392c48abf670a85706b13230af0db119d63e` in `package-lock.json` |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.8.0 | the tag in `package.json`, and commit `97fdf34a7deb0aebacf364b94174312a9ed41eff` in `package-lock.json` |
 | OpenCode's plugin API and SDK 2.5.1 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.4.5 <2.6.0`, tested on 2.5.1 |
 | Wispr Flow's MCP server | `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin |
 

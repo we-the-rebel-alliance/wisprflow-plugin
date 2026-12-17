@@ -31,7 +31,10 @@ changes the owner id, and a cursor from the old sign-in is `ACCOUNT_MISMATCH`.
 The 16 pass-through MCP tools take no `account`: their alias is the server that owns them. A rule or a grant for
 `work` reaches `wisprflow-work_<tool>` only, never `wisprflow-personal_<tool>`.
 
-## Status
+## Status and account listing
 
-`status` lists every alias in the order the options name them, with `ready`, `needs_sign_in` or `error`. A failure's
-reason is one line of at most 160 characters, with query values, bearer credentials and token-shaped words replaced.
+`status` lists every alias in the order the options name them, with `ready`, `needs_sign_in` or `error`. `accounts_list`
+takes no account and returns every configured alias with its server, non-secret sign-in label and `active` state without
+mutating active credentials. Disconnecting or revoking one alias clears only that alias's cached owner state without
+affecting other aliases. A failure's reason is one line of at most 160 characters, with query values, bearer credentials
+and token-shaped words replaced.

@@ -22,10 +22,10 @@ test("the package and the manifest share one name", () => {
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
 
-test("the methods table classifies all 19 callables, including every pass-through tool", () => {
+test("the methods table classifies all 20 callables, including every pass-through tool", () => {
   const names = Object.keys(manifest.methods)
-  assert.equal(names.length, 19)
-  assert.deepEqual(names.filter((name) => !name.startsWith("mcp:")).sort(), ["events_list", "probe", "status"])
+  assert.equal(names.length, 20)
+  assert.deepEqual(names.filter((name) => !name.startsWith("mcp:")).sort(), ["accounts_list", "events_list", "probe", "status"])
   assert.deepEqual(names.filter((name) => name.startsWith("mcp:")).map((name) => name.slice("mcp:".length)).sort(), [...MCP_TOOLS].sort())
   for (const [name, method] of Object.entries(manifest.methods)) {
     assert.equal(method.class, "read", name)
@@ -70,7 +70,7 @@ test("the plugin writes nothing and has no honest bus event", () => {
 test("the handler table matches the manifest's own methods, and no pass-through tool has a handler", () => {
   const runtime = runtimeFor()
   const entries = methodEntries(manifest, handlersFor(runtime))
-  assert.deepEqual(entries.map((entry) => entry.name).sort(), ["events_list", "probe", "status"])
+  assert.deepEqual(entries.map((entry) => entry.name).sort(), ["accounts_list", "events_list", "probe", "status"])
   for (const [name, handler] of Object.entries(handlersFor(runtime))) {
     assert.ok(Object.hasOwn(manifest.methods, name))
     assert.equal(typeof handler.run, "function")

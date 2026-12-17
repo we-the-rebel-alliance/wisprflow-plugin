@@ -143,7 +143,11 @@ describe("the built bundle in the embedded OpenCode 2.5.1 host", () => {
     const context = probes.get(work)
     assert.ok(context, "the probe plugin's context")
     const tools = (await context.tool.list()).map((tool) => tool.id).filter((id) => id.startsWith("wisprflow_"))
-    assert.deepEqual(tools.sort(), ["wisprflow_events_list", "wisprflow_probe", "wisprflow_status"], "the three methods are agent tools")
+    assert.deepEqual(
+      tools.sort(),
+      ["wisprflow_accounts_list", "wisprflow_events_list", "wisprflow_probe", "wisprflow_status"],
+      "the four methods are agent tools",
+    )
 
     // Every built-in agent that holds the generated rules.
     const agents = (await client.agent.list({ location })).data
@@ -155,7 +159,7 @@ describe("the built bundle in the embedded OpenCode 2.5.1 host", () => {
       ["build", "compaction", "explore", "general", "plan", "summary", "title"],
     )
     const generated = rulesFor(manifest, "all", ["default"])
-    assert.equal(generated.length, 19, "three methods and sixteen pass-through MCP tools")
+    assert.equal(generated.length, 20, "four methods and sixteen pass-through MCP tools")
     for (const agent of guarded) {
       for (const rule of generated) assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
       // The two contact reads ask at every level: an ask effect narrows a read, and no level turns it into a deny.

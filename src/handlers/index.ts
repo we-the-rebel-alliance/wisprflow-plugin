@@ -8,6 +8,7 @@
 import type { AccountProfile } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
+import { accountsHandler } from "./accounts.ts"
 import { eventsListHandler } from "./events-list.ts"
 import { probeHandler } from "./probe.ts"
 import { statusHandler } from "./status.ts"
@@ -38,6 +39,7 @@ export interface HandlerRuntime {
 export function handlersFor(runtime: HandlerRuntime): HandlerTable {
   return {
     status: statusHandler(runtime),
+    accounts_list: accountsHandler(runtime),
     probe: probeHandler(runtime),
     events_list: eventsListHandler(runtime),
   }

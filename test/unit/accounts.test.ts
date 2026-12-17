@@ -2,26 +2,27 @@
 // anything is registered.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerMcpAccounts, type AccountsContext } from "../../src/accounts.ts"
+import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { registerMcpAccounts, type AccountsContext, type WisprFlowAccountsRegistration } from "../../src/accounts.ts"
 import { manifest } from "../../src/manifest.ts"
-import { MCP_URL } from "../../src/provider/client.ts"
+import { MCP_URL, type AccountListEntry } from "../../src/provider/client.ts"
 
 /** A context with the two transforms, capturing the MCP servers a plugin registers. */
 function context() {
   const servers = new Map<string, Record<string, unknown>>()
-  const fake = {
+  const fake: AccountsContext = {
     integration: {
       transform: async () => {
         throw new Error("the mcp mechanism must not touch the integration transform")
       },
     },
     mcp: {
-      transform: async (callback: (editor: { set(name: string, config: Record<string, unknown>): void }) => void) => {
-        callback({ set: (name, config) => void servers.set(name, config) })
+      transform: async (callback) => {
+        callback({ set: (name: string, config: Record<string, unknown>) => void servers.set(name, config) })
         return { dispose: async () => undefined }
       },
     },
-  } as unknown as AccountsContext
+  }
   return { fake, servers }
 }
 
@@ -33,6 +34,107 @@ test("the mcp mechanism registers one server per alias, named for the account", 
   assert.deepEqual(servers.get("wisprflow-work"), { type: "remote", url: MCP_URL, oauth: {} })
   assert.deepEqual(servers.get("wisprflow-personal"), { type: "remote", url: MCP_URL, oauth: {} })
   assert.deepEqual(registration.problems, [])
+  await registration.dispose()
+})
+
+test("default, work and personal aliases register, resolve and revoke independently", async () => {
+  const { fake, servers } = context()
+  const revoked: string[] = []
+  const registration: WisprFlowAccountsRegistration = await registerMcpAccounts(
+    fake,
+    manifest,
+    { accounts: { default: {}, work: {}, personal: {} } },
+    { onRevoke: (alias) => void revoked.push(alias) },
+  )
+  assert.deepEqual(registration.problems, [])
+  assert.deepEqual([...servers.keys()].sort(), ["wisprflow", "wisprflow-personal", "wisprflow-work"])
+  assert.deepEqual(
+    registration.accounts.map((account) => account.name),
+    ["wisprflow", "wisprflow-work", "wisprflow-personal"],
+  )
+
+  const plan = accountsOf(manifest, { accounts: { default: {}, work: {}, personal: {} } })
+  assert.equal(plan.ok, true)
+  if (!plan.ok) return
+  assert.deepEqual(resolveAccount(plan.value.accounts, { account: "default" }), { ok: true, alias: "default" })
+  assert.deepEqual(resolveAccount(plan.value.accounts, { account: "work" }), { ok: true, alias: "work" })
+  assert.deepEqual(resolveAccount(plan.value.accounts, { account: "personal" }), { ok: true, alias: "personal" })
+
+  await registration.revoke("work")
+  await registration.revoke("unknown")
+  assert.deepEqual(revoked, ["work"])
+  await registration.dispose()
+})
+
+test("disconnecting one alias via event stream revokes only that alias", async () => {
+  const servers = new Map<string, unknown>()
+  const states: Record<"default" | "work" | "personal", "connected" | "needs_auth"> = {
+    default: "connected",
+    work: "connected",
+    personal: "connected",
+  }
+  const activeCreds: Record<string, { type: "credential"; id: string; label: string } | undefined> = {
+    mcp_default: { type: "credential", id: "cred_default", label: "Default User" },
+    mcp_work: { type: "credential", id: "cred_work", label: "Work User" },
+    mcp_personal: { type: "credential", id: "cred_personal", label: "Personal User" },
+  }
+  let emitEvent: ((event: unknown) => void) | undefined
+  let closeEvents: (() => void) | undefined
+  const fake: AccountsContext = {
+    integration: {
+      transform: async () => undefined,
+      connection: {
+        active: async (integrationID) => activeCreds[integrationID],
+      },
+    },
+    mcp: {
+      transform: async (callback) => {
+        callback({ set: (name: string, config: unknown) => void servers.set(name, config) })
+        return { dispose: async () => undefined }
+      },
+      list: async () => ({
+        data: [
+          { name: "wisprflow", status: { status: states.default }, integrationID: "mcp_default" },
+          { name: "wisprflow-work", status: { status: states.work }, integrationID: "mcp_work" },
+          { name: "wisprflow-personal", status: { status: states.personal }, integrationID: "mcp_personal" },
+        ],
+      }),
+    },
+    event: {
+      subscribe: ({ signal }) => ({
+        async *[Symbol.asyncIterator]() {
+          while (signal?.aborted !== true) {
+            const next = await new Promise<unknown | undefined>((resolve) => {
+              emitEvent = resolve
+              closeEvents = () => resolve(undefined)
+              signal?.addEventListener("abort", () => resolve(undefined), { once: true })
+            })
+            if (next === undefined) break
+            yield next
+          }
+        },
+      }),
+    },
+  }
+
+  const revoked: string[] = []
+  const registration = await registerMcpAccounts(
+    fake,
+    manifest,
+    { accounts: { default: {}, work: {}, personal: {} } },
+    { onRevoke: (alias) => void revoked.push(alias) },
+  )
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  states.work = "needs_auth"
+  activeCreds.mcp_work = undefined
+  emitEvent?.({ type: "mcp.status.changed", data: { server: "wisprflow-work" } })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  closeEvents?.()
+  await registration.dispose()
+
+  assert.deepEqual(revoked, ["work"])
+  const sampleEntry: AccountListEntry = { account: "default", server: "wisprflow", active: true }
+  assert.equal(sampleEntry.active, true)
 })
 
 test("with no accounts option the plugin has one default server", async () => {
@@ -41,6 +143,7 @@ test("with no accounts option the plugin has one default server", async () => {
   assert.deepEqual(registration.accounts.map((account) => account.alias), ["default"])
   assert.deepEqual(registration.accounts.map((account) => account.name), ["wisprflow"])
   assert.deepEqual(servers.get("wisprflow"), { type: "remote", url: MCP_URL, oauth: {} })
+  await registration.dispose()
 })
 
 test("a bad alias is reported and registers no server", async () => {
@@ -48,6 +151,7 @@ test("a bad alias is reported and registers no server", async () => {
   const registration = await registerMcpAccounts(fake, manifest, { accounts: { Work: {} } })
   assert.ok(registration.problems.length > 0)
   assert.equal(servers.size, 0)
+  await registration.dispose()
 })
 
 test("the vendor URL is named once, and no account name is part of it", () => {
