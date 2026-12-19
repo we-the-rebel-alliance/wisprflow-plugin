@@ -27,7 +27,7 @@ plugin reads the Notetaker meetings it captured as contract events (a cursor, a 
 |---|---|
 | `npm ci --ignore-scripts` | installs the dev tooling only; there are no runtime dependencies |
 | `npm run check` | the whole gate: lint, the brand guard, typecheck, bundle, every test, the pack test and both plugin-kit checks |
-| `npm run test:host` | rebuilds `dist/index.js` and runs the host tests in the embedded OpenCode 2.5.1 host |
+| `npm run test:host` | rebuilds `dist/index.js` and runs the host tests in the embedded OpenCode 2.6.4 host |
 | `npm run docs`, `npm run fixtures` | regenerates the generated doc sections, and the synthetic provider's recorded fixture |
 | `npx plugin-kit check`, `npx plugin-kit record --account <alias>`, `npx plugin-kit release <version>` | the conformance gate, a redacted fixture from a real account, and a release the owner pushes |
 | `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt`, then `.venv/bin/mkdocs build --strict` | builds the docs site as CI does |
@@ -63,7 +63,7 @@ scripts/         bundle.mjs (esbuild) and record-fixture.mjs (the synthetic reco
 7. **No secrets anywhere:** code, fixtures, docs, logs or status.
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code; delete
    rather than deprecate, and keep one provider endpoint in `src/provider/client.ts`. **Public OpenCode API only**
-   (`@opencode/plugin` 2.5.1); the kit's forbidden list is final.
+   (`@opencode/plugin` 2.6.4); the kit's forbidden list is final.
 
 ## Contract wiring
 
@@ -90,10 +90,10 @@ scripts/         bundle.mjs (esbuild) and record-fixture.mjs (the synthetic reco
 - `test/unit/manifest.test.ts` and `test/unit/skills.test.ts` prove all 19 methods, the two sources, the effects, the
   handler table, the frontmatter checks and `SCHEMA_VIOLATION` from a broken skill file; `test/unit/exports.test.ts`
   proves every name `src/`, `test/support/` or `scripts/` exports is imported by name.
-- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.5.1 host and proves every shipped
+- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.6.4 host and proves every shipped
   skill id is registered.
 - `test/fixture.test.ts` replays `fixtures/conformance.json`, which `npm run fixtures` rebuilds from the synthetic
-  provider; `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.5.1 with it.
+  provider; `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.6.4 with it.
 
 ## Docs
 

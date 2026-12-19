@@ -2,7 +2,7 @@ name: CI
 
 # The organisation's reusable plugin CI, called at `master`, runs the code gate: lint, the brand guard, typecheck, the
 # committed bundle, the unit, host and fixture tests, and plugin-kit's conformance and docs checks. It also installs the
-# pushed commit in OpenCode 2.5.1. Its actionlint job lints every workflow with `.github/actionlint.yaml`, which
+# pushed commit in OpenCode 2.6.4. Its actionlint job lints every workflow with `.github/actionlint.yaml`, which
 # declares the org runners.
 #
 # The required check is named exactly `ci` (decision 0011), and a called workflow's jobs report as
@@ -46,9 +46,9 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
-  # The packed tarball, installed and started in OpenCode 2.5.1. `npm run check` runs it after `npm test`, and the
+  # The packed tarball, installed and started in OpenCode 2.6.4. `npm run check` runs it after `npm test`, and the
   # reusable check does not, so this job keeps it in the gate.
   pack:
     name: pack

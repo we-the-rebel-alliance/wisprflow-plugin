@@ -2,21 +2,21 @@
 
 ## Before you start
 
-- OpenCode `>=2.4.5 <2.6.0`. The plugin is tested on 2.5.1; another release is refused with `HOST_UNTESTED`.
+- OpenCode `>=2.5.1 <2.7.0`. The plugin is tested on 2.6.4; another release is refused with `HOST_UNTESTED`.
 - Node.js 24, which OpenCode runs on.
 - A Wispr Flow account that can sign in to Wispr Flow's MCP server.
 
 ## Install
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.11
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.12
 ```
 
 Or add the package to `opencode.json(c)`:
 
 ```json
 {
-  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.11" }]
+  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.12" }]
 }
 ```
 
