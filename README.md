@@ -65,9 +65,9 @@ else.
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.8.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `97fdf34a7deb0aebacf364b94174312a9ed41eff`; OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
-  integrity, with the host range `>=2.4.5 <2.6.0` tested on 2.5.1; and Wispr Flow's MCP server at
+- **Consumes:** plugin-contract at `v0.9.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`; OpenCode's plugin API and SDK 2.6.4, pinned by version and `sha512`
+  integrity, with the host range `>=2.5.1 <2.7.0` tested on 2.6.4; and Wispr Flow's MCP server at
   `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
   pins the release. `deploy` pins that release in its environments but does not run the plugin itself.
@@ -90,12 +90,12 @@ else.
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.11
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.12
 opencode mcp auth wisprflow
 ```
 
 Ask the agent to list your latest meetings, or call `status` to see every alias. The plugin needs OpenCode
-`>=2.4.5 <2.6.0`; it is tested on 2.5.1.
+`>=2.5.1 <2.7.0`; it is tested on 2.6.4.
 
 ## Documentation
 
@@ -191,7 +191,7 @@ python3 -m venv .venv
 `npm run check` runs Biome, the brand guard, the type check, the bundle, the unit, host and fixture tests, the pack
 test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow at
 `master`: `check` runs the same steps, `docs` builds this site, `actionlint` lints every workflow and `install`
-installs the pushed commit in OpenCode 2.5.1. A `pack` job runs the packed tarball, a `docs` job proves the built site
+installs the pushed commit in OpenCode 2.6.4. A `pack` job runs the packed tarball, a `docs` job proves the built site
 carries its own faces, a `brand` job runs the brand guard, and a `repo-check` job runs the organisation's repository
 standard (decision 0058). The required `ci` job needs them all.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.

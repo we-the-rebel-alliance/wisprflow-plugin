@@ -8,13 +8,13 @@ import { manifest } from "../../src/manifest.ts"
 const context = (version: string, options: Readonly<Record<string, unknown>> = {}) => ({ app: { version }, options })
 
 test("a release inside the range starts, including the tested one", () => {
+  assert.doesNotThrow(() => assertHost(context("2.6.4"), manifest))
   assert.doesNotThrow(() => assertHost(context("2.5.1"), manifest))
-  assert.doesNotThrow(() => assertHost(context("2.4.5"), manifest))
-  assert.doesNotThrow(() => assertHost(context("2.5.9"), manifest))
+  assert.doesNotThrow(() => assertHost(context("2.6.9"), manifest))
 })
 
 test("an untested release is refused with HOST_UNTESTED and a next step", () => {
-  for (const version of ["2.4.4", "2.6.0", "3.0.0"]) {
+  for (const version of ["2.5.0", "2.7.0", "3.0.0"]) {
     assert.throws(
       () => assertHost(context(version), manifest),
       (error: unknown) => error instanceof Error && error.message.startsWith("HOST_UNTESTED: ") && error.message.includes("Next step: "),
@@ -24,6 +24,6 @@ test("an untested release is refused with HOST_UNTESTED and a next step", () => 
 })
 
 test("allowUntestedHost starts the plugin anyway", () => {
-  assert.doesNotThrow(() => assertHost(context("2.6.0", { allowUntestedHost: true }), manifest))
-  assert.throws(() => assertHost(context("2.6.0", { allowUntestedHost: false }), manifest), /HOST_UNTESTED/)
+  assert.doesNotThrow(() => assertHost(context("2.7.0", { allowUntestedHost: true }), manifest))
+  assert.throws(() => assertHost(context("2.7.0", { allowUntestedHost: false }), manifest), /HOST_UNTESTED/)
 })

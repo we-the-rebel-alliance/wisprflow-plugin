@@ -175,7 +175,7 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
   const plugin = workflow.jobs?.plugin
   assert.ok(plugin !== undefined, "the calling job is named plugin, never ci: a called workflow reports plugin / ci")
   assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${CI_REF}`)
-  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.5.1" })
+  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.6.4" })
   assert.equal(plugin["runs-on"], undefined, "a called workflow's runner comes from its with")
 
   const pack = workflow.jobs?.pack
@@ -325,8 +325,8 @@ test("the docs name the tested OpenCode release, and no other, outside the suppo
       readonly capabilities: { readonly plugin: { readonly host: { readonly opencode: string; readonly tested: readonly string[] } } }
     }
   ).capabilities.plugin.host
-  assert.deepEqual([...tested], ["2.5.1"], "the manifest tests one OpenCode release")
-  assert.match(range, /^>=2\.4\.5 <2\.6\.0$/, "the supported range is stated in the manifest")
+  assert.deepEqual([...tested], ["2.6.4"], "the manifest tests one OpenCode release")
+  assert.match(range, /^>=2\.5\.1 <2\.7\.0$/, "the supported range is stated in the manifest")
   // The range legitimately names its floor's patch release; nothing else may name another one.
   const stale: string[] = []
   for (const file of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "mkdocs.yml", ...markdownPages("docs")]) {

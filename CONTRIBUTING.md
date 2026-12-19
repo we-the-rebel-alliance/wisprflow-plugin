@@ -25,7 +25,7 @@ npm run check
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild |
 | `npm test` | the unit tests and the fixture replay pass |
-| `npm run test:pack` | the packed tarball installs and starts in OpenCode 2.5.1 |
+| `npm run test:pack` | the packed tarball installs and starts in OpenCode 2.6.4 |
 | `npx plugin-kit check` | conformance T0 and T1, the doc file set, the forbidden patterns and no bundled kit |
 | `npx plugin-kit docs --check` | every generated doc section matches the manifest |
 
@@ -38,7 +38,7 @@ python3 -m venv .venv
 ```
 
 CI calls the organisation's reusable plugin workflow at `master`: `check` runs the same steps, `docs` builds this
-site, `actionlint` lints every workflow and `install` installs the pushed commit in OpenCode 2.5.1. A `pack` job runs
+site, `actionlint` lints every workflow and `install` installs the pushed commit in OpenCode 2.6.4. A `pack` job runs
 `npm run test:pack`, a `docs` job proves the built site carries its own OpenMono and Inter faces, a `brand` job runs
 the brand guard, and a `repo-check` job runs the organisation's repository standard. The top-level `ci` job, the
 required check, needs every job.
@@ -48,7 +48,7 @@ committed copy is stale.
 ## The contract pin
 
 `package.json` pins the contract to a release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.0`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.9.0`, and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https://`, so a runner needs no SSH key.
