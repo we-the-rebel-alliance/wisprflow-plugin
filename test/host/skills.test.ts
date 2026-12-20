@@ -175,7 +175,7 @@ describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
     const status = answer.output as StatusAnswer
     assert.ok(status, "status answers")
     assert.equal(status.name, "wisprflow")
-    assert.equal(status.version, "0.0.12")
+    assert.equal(status.version, "0.0.13")
     assert.deepEqual(status.host, { version: VERSION, range: ">=2.5.1 <2.7.0", tested: [VERSION] })
     assert.deepEqual(
       status.accounts.map((account) => account.alias),
