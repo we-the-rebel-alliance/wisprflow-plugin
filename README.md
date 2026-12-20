@@ -65,12 +65,19 @@ else.
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.9.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`; OpenCode's plugin API and SDK 2.6.4, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.10.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `2b82d278d07186852382fba26b51f974f3529466`; OpenCode's plugin API and SDK 2.6.4, pinned by version and `sha512`
   integrity, with the host range `>=2.5.1 <2.7.0` tested on 2.6.4; and Wispr Flow's MCP server at
   `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
   pins the release. `deploy` pins that release in its environments but does not run the plugin itself.
+
+### Connection display
+
+Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
+Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.10.0/docs/reference/presentation.md).
+The host chooses an available account method and verifies the selected account after approval.
 
 ## Highlights
 

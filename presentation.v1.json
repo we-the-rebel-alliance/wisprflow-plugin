@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "provider": {
+    "id": "wisprflow",
+    "label": "Wispr Flow"
+  },
+  "artwork": [
+    {
+      "iconIndex": 0,
+      "purpose": "provider",
+      "background": "either"
+    },
+    {
+      "iconIndex": 1,
+      "purpose": "provider",
+      "background": "either",
+      "size": 128
+    },
+    {
+      "iconIndex": 2,
+      "purpose": "provider",
+      "background": "either",
+      "size": 256
+    }
+  ],
+  "connection": {
+    "accountLabel": "Wispr Flow account",
+    "instructions": "Sign in with the Wispr Flow account you use for Notetaker. Check access to the meetings you want to read."
+  }
+}
