@@ -28,7 +28,7 @@ changes the owner id, and a cursor from the old sign-in is `ACCOUNT_MISMATCH`.
 
 ## The vendor's own tools
 
-The 16 pass-through MCP tools take no `account`: their alias is the server that owns them. A rule or a grant for
+The 26 pass-through MCP tools take no `account`: their alias is the server that owns them. A rule or a grant for
 `work` reaches `wisprflow-work_<tool>` only, never `wisprflow-personal_<tool>`.
 
 ## Status and account listing

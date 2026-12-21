@@ -241,6 +241,187 @@
         "operations": [
           "search_scratchpad_notes"
         ]
+      },
+      "mcp:add_to_meeting_notes": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "add_to_meeting_notes"
+        ]
+      },
+      "mcp:edit_meeting_notes": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "edit_meeting_notes"
+        ]
+      },
+      "mcp:create_folder": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "create_folder"
+        ]
+      },
+      "mcp:rename_folder": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "rename_folder"
+        ]
+      },
+      "mcp:add_meeting_to_folder": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "add_meeting_to_folder"
+        ]
+      },
+      "mcp:remove_meeting_from_folder": {
+        "class": "delete",
+        "accounts": "none",
+        "operations": [
+          "remove_meeting_from_folder"
+        ]
+      },
+      "mcp:add_series_to_folder": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "add_series_to_folder"
+        ]
+      },
+      "mcp:stop_adding_series_to_folder": {
+        "class": "write",
+        "accounts": "none",
+        "operations": [
+          "stop_adding_series_to_folder"
+        ]
+      },
+      "mcp:get_meeting_attachments": {
+        "class": "read",
+        "accounts": "none",
+        "operations": [
+          "get_meeting_attachments"
+        ]
+      },
+      "mcp:list_series_rules": {
+        "class": "read",
+        "accounts": "none",
+        "operations": [
+          "list_series_rules"
+        ]
+      },
+      "calendar_agenda": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "list_upcoming_meetings"
+        ]
+      },
+      "plan_notes_append": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_notes_append": {
+        "class": "write",
+        "commits": "plan_notes_append",
+        "accounts": "none",
+        "operations": [
+          "add_to_meeting_notes"
+        ]
+      },
+      "plan_notes_edit": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_notes_edit": {
+        "class": "write",
+        "commits": "plan_notes_edit",
+        "accounts": "none",
+        "operations": [
+          "edit_meeting_notes"
+        ]
+      },
+      "plan_folder_create": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_folder_create": {
+        "class": "write",
+        "commits": "plan_folder_create",
+        "accounts": "none",
+        "operations": [
+          "create_folder"
+        ]
+      },
+      "plan_folder_rename": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_folder_rename": {
+        "class": "write",
+        "commits": "plan_folder_rename",
+        "accounts": "none",
+        "operations": [
+          "rename_folder"
+        ]
+      },
+      "plan_folder_add_meeting": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_folder_add_meeting": {
+        "class": "write",
+        "commits": "plan_folder_add_meeting",
+        "accounts": "none",
+        "operations": [
+          "add_meeting_to_folder"
+        ]
+      },
+      "plan_folder_remove_meeting": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_folder_remove_meeting": {
+        "class": "write",
+        "commits": "plan_folder_remove_meeting",
+        "accounts": "none",
+        "operations": [
+          "remove_meeting_from_folder"
+        ]
+      },
+      "plan_folder_add_series": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_folder_add_series": {
+        "class": "write",
+        "commits": "plan_folder_add_series",
+        "accounts": "none",
+        "operations": [
+          "add_series_to_folder"
+        ]
+      },
+      "plan_folder_remove_series": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_folder_remove_series": {
+        "class": "write",
+        "commits": "plan_folder_remove_series",
+        "accounts": "none",
+        "operations": [
+          "stop_adding_series_to_folder"
+        ]
       }
     },
     "sources": [
@@ -292,10 +473,680 @@
           "class": "free"
         },
         "maxBytes": 65536
+      },
+      {
+        "id": "wisprflow.calendar",
+        "kind": "snapshot",
+        "category": "calendar",
+        "output": "agenda",
+        "method": "calendar_agenda",
+        "input": {
+          "source": "wisprflow"
+        },
+        "service": {
+          "id": "wisprflow.calendar",
+          "label": "Calendar"
+        },
+        "operations": [
+          "list_upcoming_meetings"
+        ],
+        "signals": [
+          "bus"
+        ],
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 65536
       }
     ],
-    "actions": [],
-    "events": {}
+    "actions": [
+      {
+        "id": "wisprflow.notes-append",
+        "effect": "local",
+        "appliesTo": {
+          "sources": [
+            "wisprflow.meetings",
+            "wisprflow.meetings.list"
+          ]
+        },
+        "preview": "plan_notes_append",
+        "commit": "commit_notes_append",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A past meeting's id from search_meetings or get_meeting. Omit when using calendar_id."
+            },
+            "calendar_id": {
+              "title": "Calendar event",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "An upcoming event's calendar_id from list_upcoming_meetings or search_calendar_events. Omit when using meeting_id."
+            },
+            "text": {
+              "title": "Text",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384,
+              "description": "The Markdown to add at the end of the notes; start with a brief heading such as ## Prep."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "text",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string"
+            },
+            "calendar_id": {
+              "title": "Calendar event",
+              "type": "string"
+            },
+            "text": {
+              "title": "Characters added",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "already_present": {
+              "title": "Already present",
+              "type": "boolean"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.notes-edit",
+        "effect": "local",
+        "appliesTo": {
+          "sources": [
+            "wisprflow.meetings",
+            "wisprflow.meetings.list"
+          ]
+        },
+        "preview": "plan_notes_edit",
+        "commit": "commit_notes_edit",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "meeting_id",
+            "old_text",
+            "new_text"
+          ],
+          "properties": {
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A meeting's id from search_meetings or get_meeting; edit_meeting_notes takes only a meeting id."
+            },
+            "old_text": {
+              "title": "Old text",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384,
+              "description": "The exact passage to replace, copied from the notes with enough of the surrounding text to appear only once."
+            },
+            "new_text": {
+              "title": "New text",
+              "type": "string",
+              "maxLength": 16384,
+              "description": "The replacement Markdown; an empty string deletes old_text."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "meeting_id",
+            "replaced",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string"
+            },
+            "replaced": {
+              "title": "Characters replaced",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384
+            },
+            "written": {
+              "title": "Characters written",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16384
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.folder-create",
+        "effect": "local",
+        "preview": "plan_folder_create",
+        "commit": "commit_folder_create",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "title": "Folder name",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The new folder's name, 1 to 200 characters. Names can repeat, so check list_folders first."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "name",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string"
+            },
+            "name": {
+              "title": "Folder name",
+              "type": "string"
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.folder-rename",
+        "effect": "local",
+        "preview": "plan_folder_rename",
+        "commit": "commit_folder_rename",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "folder_id",
+            "name"
+          ],
+          "properties": {
+            "folder_id": {
+              "title": "Folder",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A folder id from list_folders; only a folder the user owns can be renamed."
+            },
+            "name": {
+              "title": "New name",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The folder's new name, 1 to 200 characters. Ask first when another folder already has it."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "folder_id",
+            "name",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string"
+            },
+            "name": {
+              "title": "New name",
+              "type": "string"
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.folder-add-meeting",
+        "effect": "local",
+        "reversible": true,
+        "preview": "plan_folder_add_meeting",
+        "commit": "commit_folder_add_meeting",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "meeting_id",
+            "folder_id"
+          ],
+          "properties": {
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A meeting id from search_meetings, get_meeting or list_folder_meetings."
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A folder id from list_folders or the folder_id create_folder answered."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "meeting_id",
+            "folder_id",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string"
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string"
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "already_in_folder": {
+              "title": "Already in the folder",
+              "type": "boolean"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.folder-remove-meeting",
+        "effect": "local",
+        "reversible": true,
+        "preview": "plan_folder_remove_meeting",
+        "commit": "commit_folder_remove_meeting",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "meeting_id",
+            "folder_id"
+          ],
+          "properties": {
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A meeting id from search_meetings, get_meeting or list_folder_meetings."
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A folder id from list_folders, or one of the meeting's own folders."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "meeting_id",
+            "folder_id",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "meeting_id": {
+              "title": "Meeting",
+              "type": "string"
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string"
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.folder-add-series",
+        "effect": "local",
+        "reversible": true,
+        "preview": "plan_folder_add_series",
+        "commit": "commit_folder_add_series",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "folder_id",
+            "scope"
+          ],
+          "properties": {
+            "folder_id": {
+              "title": "Folder",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A folder id from list_folders or the folder_id create_folder answered."
+            },
+            "meeting_id": {
+              "title": "Meeting in the series",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "One of the user's own meetings in the series. Omit when using calendar_id."
+            },
+            "calendar_id": {
+              "title": "Calendar event in the series",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "One of the user's calendar events in the series, from list_upcoming_meetings or search_calendar_events. Omit when using meeting_id."
+            },
+            "scope": {
+              "title": "Scope",
+              "type": "string",
+              "enum": [
+                "all",
+                "from_this"
+              ],
+              "description": "all: every past and future meeting in the series. from_this: the meeting or event passed and every later one."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "folder_id",
+            "scope",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string"
+            },
+            "rule_id": {
+              "title": "Series rule",
+              "type": "string"
+            },
+            "meeting_id": {
+              "title": "Meeting in the series",
+              "type": "string"
+            },
+            "calendar_id": {
+              "title": "Calendar event in the series",
+              "type": "string"
+            },
+            "scope": {
+              "title": "Scope",
+              "type": "string",
+              "enum": [
+                "all",
+                "from_this"
+              ]
+            },
+            "added_count": {
+              "title": "Meetings added",
+              "type": "integer",
+              "minimum": 0
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "already_on": {
+              "title": "Already filed",
+              "type": "boolean"
+            },
+            "incomplete": {
+              "title": "Incomplete",
+              "type": "boolean"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "wisprflow.folder-remove-series",
+        "effect": "local",
+        "reversible": true,
+        "preview": "plan_folder_remove_series",
+        "commit": "commit_folder_remove_series",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rule_id": {
+              "title": "Series rule",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "A rule id from list_series_rules, or the rule_id commit_folder_add_series answered. Omit every other id."
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The folder the series is being added to. Omit when using rule_id."
+            },
+            "meeting_id": {
+              "title": "Meeting in the series",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "One of the user's own meetings in the series. Omit when using calendar_id or rule_id."
+            },
+            "calendar_id": {
+              "title": "Calendar event in the series",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "One of the user's calendar events in the series. Omit when using meeting_id or rule_id."
+            },
+            "past_meetings": {
+              "title": "Meetings already filed",
+              "type": "string",
+              "enum": [
+                "keep",
+                "remove_added",
+                "remove_all"
+              ],
+              "default": "keep",
+              "description": "keep leaves them in the folder. remove_added also takes out the user's meetings of the series filed since the rule was set. remove_all also takes out every meeting of the series the user ever added, ones filed by hand included."
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "stopped",
+            "past_meetings",
+            "trust"
+          ],
+          "properties": {
+            "account": {
+              "title": "Account",
+              "type": "string"
+            },
+            "rule_id": {
+              "title": "Series rule",
+              "type": "string"
+            },
+            "folder_id": {
+              "title": "Folder",
+              "type": "string"
+            },
+            "stopped": {
+              "title": "Rule stopped",
+              "type": "boolean"
+            },
+            "removed_count": {
+              "title": "Meetings removed",
+              "type": "integer",
+              "minimum": 0
+            },
+            "unchecked_count": {
+              "title": "Meetings left unchecked",
+              "type": "integer",
+              "minimum": 0
+            },
+            "past_meetings": {
+              "title": "Meetings already filed",
+              "type": "string",
+              "enum": [
+                "keep",
+                "remove_added",
+                "remove_all"
+              ]
+            },
+            "outcome": {
+              "title": "Outcome",
+              "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "events": {
+      "changed": {}
+    }
   },
   "scripts": {
     "bundle": "node scripts/bundle.mjs",

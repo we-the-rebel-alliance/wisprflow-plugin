@@ -43,6 +43,40 @@ export const MEETINGS: readonly Meeting[] = [
 /** The personal account's own meeting, with nobody else's. */
 export const PERSONAL: readonly Meeting[] = [{ id: "p-01", title: "Weekend", start_time: "2026-11-03T12:00:00Z", attendees: [{ name: "Rowan Vale" }] }]
 
+/** One upcoming calendar event, as `list_upcoming_meetings` answers it. */
+export interface UpcomingEvent {
+  readonly calendar_id: string
+  readonly title: string
+  readonly start_time: string
+  readonly end_time?: string
+  readonly location?: string
+  readonly calendar_name?: string
+  readonly conference_url?: string
+  readonly html_link?: string
+}
+
+/** The work account's next two events, and one whose title holds a secret so the agenda refuses it. */
+export const UPCOMING: readonly UpcomingEvent[] = [
+  {
+    calendar_id: "ev-02",
+    title: "Retro",
+    start_time: "2026-11-25T14:00:00Z",
+    end_time: "2026-11-25T14:30:00Z",
+    location: "Room 2",
+    calendar_name: "Work",
+    conference_url: "https://meet.example.test/retro",
+  },
+  {
+    calendar_id: "ev-01",
+    title: "Standup",
+    start_time: "2026-11-25T10:00:00Z",
+    end_time: "2026-11-25T10:15:00Z",
+    calendar_name: "Work",
+    html_link: "https://calendar.example.test/ev-01",
+  },
+  { calendar_id: "ev-03", title: ["Logs at ftp://ops:", ["Hb3n", "Q8vTk2"].join(""), "@logs.example.org/launch"].join(""), start_time: "2026-11-25T16:00:00Z" },
+]
+
 /** The ids the work account lists at NOW, oldest first: the last one started less than 2 hours ago. */
 export const EXPECTED = ["w-01", "w-02", "w-03a", "w-03b", ...Array.from({ length: 5 }, (_, index) => `w-04-${index}`), "w-05"]
 
@@ -51,6 +85,9 @@ export const digestOf = (id: string) => createHash("sha256").update(id).digest("
 
 // Invented credential for the secret-refusal test; assembled so no credential-shaped literal is committed.
 const SECRET_PASSWORD = ["Hb3n", "Q8vTk2"].join("")
+
+/** A title holding a connection string: a secret the calendar agenda refuses, assembled so no literal is committed. */
+export const SECRET_TITLE = ["Logs at ftp://ops:", SECRET_PASSWORD, "@logs.example.org/launch"].join("")
 
 /** A meeting whose title holds a password in a link: a secret the source refuses for good. */
 export const SECRET: Meeting = {

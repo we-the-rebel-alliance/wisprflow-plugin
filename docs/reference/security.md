@@ -40,11 +40,16 @@ it.
 
 ## Confirmation
 
-The plugin has no write, so it has nothing to confirm. Its only two `ask` methods are reads that return other people's
-contact data (`get_participant_contacts`, `get_meeting_participants_enriched`); they ask at every access level, because
-their `ask` effect narrows a read and no level turns a read into a deny. A future write follows the contract: a planning
-read and a separate commit, an `actions` entry, and either an OpenCode permission ask or a host-signed action grant
-verified by the contract's `grant` module.
+Every write is a preview and a commit. A preview is class `read`: it writes nothing, calls the provider not at all,
+and answers the exact call the commit will make. A commit is class `write`, takes only the `planId` its preview
+answered, runs one vendor tool from the plan its preview kept, and is proved once: a second commit of the same
+`planId` answers what the first recorded rather than writing again. A host confirms either through an OpenCode
+permission ask or through a host-signed action grant verified by the contract's `grant` module, and a plan belongs to
+the account its preview was made for.
+
+Its two other `ask` methods are reads that return other people's contact data (`get_participant_contacts`,
+`get_meeting_participants_enriched`); they ask at every access level, because their `ask` effect narrows a read and no
+level turns a read into a deny.
 
 ## Reporting
 

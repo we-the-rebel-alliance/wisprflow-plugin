@@ -47,7 +47,9 @@ else.
 - Read on from a cursor that is bound to the account, so a restart continues where it stopped and another account's
   cursor is refused.
 - Read transcripts, summaries, Scratchpad notes, folders, calendar events and contact details through Wispr Flow's own
-  16 MCP tools.
+  26 MCP tools, and read the next day's agenda as a snapshot.
+- Write a note, create or rename a folder, and file a meeting or a whole series into a folder, each as a preview a
+  person confirms before it changes anything.
 - Report every alias as `ready`, `needs_sign_in` or `error`, and name the signed-in owner of one alias.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
@@ -55,12 +57,13 @@ else.
 ## Contract
 
 - **For:** people and teams whose meetings Wispr Flow's Notetaker records, and the apps and automations that read
-  those meetings. It reads Notetaker meetings oldest first with an account-bound cursor, passes Wispr Flow's 16 MCP
-  tools through, and reports each alias's sign-in.
+  those meetings. It reads Notetaker meetings oldest first with an account-bound cursor, passes Wispr Flow's 26 MCP
+  tools through, previews and commits eight typed writes, and reports each alias's sign-in.
 - **Not for:** the plugin protocol, the host that loads it or another vendor's integration.
   [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
-  its vendor's API or MCP server. This repository is Wispr Flow's reads alone.
+  its vendor's API or MCP server. This repository is Wispr Flow's meetings, calendar agenda and its eight typed writes
+  alone.
 - **Publishes:** the tag `v<version>` and its GitHub Release, carrying the packed npm tarball of
   `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
   The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
@@ -83,16 +86,21 @@ The host chooses an available account method and verifies the selected account a
 
 - **Notetaker events.** A meeting arrives with its start, attendees, summary and share link, and a page carries a
   cursor and a gap when the provider cannot reach further.
-- **16 pass-through tools.** Every Wispr Flow MCP tool is declared read, so its class and access rule are known before
-  it runs.
+- **26 pass-through tools.** Every Wispr Flow MCP tool is declared with its class, so its class and access rule are
+  known before it runs: the reads are `read` and the writes carry their own class.
 - **One server per alias.** `wisprflow` is the default; `wisprflow-work` and `wisprflow-personal` are others, each with
   its own OAuth session.
 - **No credentials of its own.** OpenCode owns sign-in, the MCP transport, permission prompts and limits.
-- **No writes.** The plugin declares no action and no bus event; it reads and reports.
+- **Eight typed writes.** A note append, a note edit, a folder create and rename, and filing a meeting or a whole
+  series in or out of a folder. Each previews a plan and writes nothing; each commit runs one vendor tool from that
+  plan, once, and nudges one `changed` event.
 - **Three access levels.** `all`, `ask-changes` and `read-only` set the ceiling for every generated rule, and the two
   contact-data tools ask at every level.
 - **Account-bound cursors.** A cursor from another account or an older sign-in is refused, never silently restarted.
-- **Two agent skills.** `wisprflow` covers reads, and `wisprflow-meeting-brief` prepares a meeting brief.
+- **A calendar agenda.** `calendar_agenda` reads the next day of upcoming meetings as the contract's `agenda`
+  snapshot, soonest first.
+- **Two agent skills.** `wisprflow` covers the reads and writes, and `wisprflow-meeting-brief` prepares a meeting
+  brief.
 
 ## 30-second start
 
@@ -140,6 +148,33 @@ The declaration below is generated from the manifest.
 | `mcp:search_calendar_events` | read | none | `search_calendar_events` |
 | `mcp:search_meetings` | read | none | `search_meetings` |
 | `mcp:search_scratchpad_notes` | read | none | `search_scratchpad_notes` |
+| `mcp:add_to_meeting_notes` | write | none | `add_to_meeting_notes` |
+| `mcp:edit_meeting_notes` | write | none | `edit_meeting_notes` |
+| `mcp:create_folder` | write | none | `create_folder` |
+| `mcp:rename_folder` | write | none | `rename_folder` |
+| `mcp:add_meeting_to_folder` | write | none | `add_meeting_to_folder` |
+| `mcp:remove_meeting_from_folder` | delete | none | `remove_meeting_from_folder` |
+| `mcp:add_series_to_folder` | write | none | `add_series_to_folder` |
+| `mcp:stop_adding_series_to_folder` | write | none | `stop_adding_series_to_folder` |
+| `mcp:get_meeting_attachments` | read | none | `get_meeting_attachments` |
+| `mcp:list_series_rules` | read | none | `list_series_rules` |
+| `calendar_agenda` | read | optional | `list_upcoming_meetings` |
+| `plan_notes_append` | read | optional | none |
+| `commit_notes_append` | write | none | `add_to_meeting_notes` |
+| `plan_notes_edit` | read | optional | none |
+| `commit_notes_edit` | write | none | `edit_meeting_notes` |
+| `plan_folder_create` | read | optional | none |
+| `commit_folder_create` | write | none | `create_folder` |
+| `plan_folder_rename` | read | optional | none |
+| `commit_folder_rename` | write | none | `rename_folder` |
+| `plan_folder_add_meeting` | read | optional | none |
+| `commit_folder_add_meeting` | write | none | `add_meeting_to_folder` |
+| `plan_folder_remove_meeting` | read | optional | none |
+| `commit_folder_remove_meeting` | write | none | `remove_meeting_from_folder` |
+| `plan_folder_add_series` | read | optional | none |
+| `commit_folder_add_series` | write | none | `add_series_to_folder` |
+| `plan_folder_remove_series` | read | optional | none |
+| `commit_folder_remove_series` | write | none | `stop_adding_series_to_folder` |
 
 ### Sources
 
@@ -147,14 +182,24 @@ The declaration below is generated from the manifest.
 |---|---|---|---|---|
 | `wisprflow.meetings` | events | `meeting` | `events_list` | free |
 | `wisprflow.meetings.list` | snapshot | `list` | `events_list` | free |
+| `wisprflow.calendar` | snapshot | `agenda` | `calendar_agenda` | free |
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `wisprflow.notes-append` | local | `plan_notes_append` | `commit_notes_append` |
+| `wisprflow.notes-edit` | local | `plan_notes_edit` | `commit_notes_edit` |
+| `wisprflow.folder-create` | local | `plan_folder_create` | `commit_folder_create` |
+| `wisprflow.folder-rename` | local | `plan_folder_rename` | `commit_folder_rename` |
+| `wisprflow.folder-add-meeting` | local | `plan_folder_add_meeting` | `commit_folder_add_meeting` |
+| `wisprflow.folder-remove-meeting` | local | `plan_folder_remove_meeting` | `commit_folder_remove_meeting` |
+| `wisprflow.folder-add-series` | local | `plan_folder_add_series` | `commit_folder_add_series` |
+| `wisprflow.folder-remove-series` | local | `plan_folder_remove_series` | `commit_folder_remove_series` |
 
 ### Bus events
 
-None.
+`rpc.wisprflow.changed`
 <!-- /generated:capabilities -->
 
 ### Errors
