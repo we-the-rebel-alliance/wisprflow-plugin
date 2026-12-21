@@ -41,9 +41,15 @@ const identifier = (value: unknown): string | undefined => (typeof value === "st
 const count = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : undefined
 
-/** The fresh id an answer names, under any of the names a create or add uses. */
-const madeID = (answer: Record<string, unknown>): string | undefined =>
-  identifier(answer["folder_id"]) ?? identifier(answer["id"]) ?? identifier(answer["rule_id"]) ?? identifier(answer["new_id"])
+/** The fresh id an answer names, under the two names a create uses for any object it makes. */
+const madeID = (answer: Record<string, unknown>): string | undefined => identifier(answer["id"]) ?? identifier(answer["new_id"])
+
+/**
+ * The series rule an answer names: `rule_id`, or one fresh id. It never reads `folder_id`: a series answer carries the
+ * folder it filed into as well, and taking that for the rule would name the folder as the rule.
+ */
+const madeRuleID = (answer: Record<string, unknown>): string | undefined =>
+  identifier(answer["rule_id"]) ?? identifier(answer["id"]) ?? identifier(answer["new_id"])
 
 /** The outcome word, identifiers and counts a write answer names; every absent field stays absent. */
 export function writeFacts(result: unknown): WriteFacts {
@@ -52,7 +58,7 @@ export function writeFacts(result: unknown): WriteFacts {
   const outcome = word(answer["outcome"] ?? answer["status"] ?? answer["result"])
   const meetingID = identifier(answer["meeting_id"])
   const folderID = identifier(answer["folder_id"])
-  const ruleID = identifier(answer["rule_id"])
+  const ruleID = madeRuleID(answer)
   const newID = madeID(answer)
   const added = count(answer["added_count"])
   const removed = count(answer["removed_count"])

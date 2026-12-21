@@ -189,7 +189,9 @@ export function commitFolderRemoveSeriesHandler(runtime: HandlerRuntime): Method
         ...(facts.folderID === undefined && request.folderID === undefined ? {} : { folder_id: facts.folderID ?? request.folderID }),
         stopped: record["stopped"] === true,
         ...(facts.removed === undefined ? {} : { removed_count: facts.removed }),
-        ...(typeof record["unchecked_count"] === "number" && Number.isSafeInteger(record["unchecked_count"]) ? { unchecked_count: record["unchecked_count"] as number } : {}),
+        ...(typeof record["unchecked_count"] === "number" && Number.isSafeInteger(record["unchecked_count"]) && record["unchecked_count"] >= 0
+          ? { unchecked_count: record["unchecked_count"] as number }
+          : {}),
         past_meetings: request.pastMeetings,
         ...(facts.outcome === undefined ? {} : { outcome: oneLine(facts.outcome, 64) }),
         trust: UNTRUSTED,

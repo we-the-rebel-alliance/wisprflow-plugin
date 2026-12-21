@@ -137,6 +137,8 @@ test("the three sources name their method, service, size and signals", () => {
     assert.equal(source?.cost?.class, "free")
     assert.equal(source?.maxBytes, 65_536)
     assert.deepEqual(source?.operations, ["search_meetings"])
+    // The eight writes nudge the meetings source after their change, so the meetings sources carry the signal.
+    assert.deepEqual(source?.signals, ["bus"])
   }
   assert.deepEqual(events?.input, { source: "wisprflow" })
   assert.deepEqual(list?.input, { source: "wisprflow", list: "meetings" })
@@ -150,7 +152,8 @@ test("the three sources name their method, service, size and signals", () => {
   assert.equal(typeof calendar?.service === "object" ? calendar.service.id : calendar?.service, "wisprflow.calendar")
   if (typeof calendar?.service === "object" && calendar.service !== null) assert.equal(calendar.service.label, "Calendar")
   assert.deepEqual(calendar?.operations, ["list_upcoming_meetings"])
-  assert.deepEqual(calendar?.signals, ["bus"])
+  // The calendar is read only, so it declares no signal: nothing in it is ever announced.
+  assert.equal(calendar?.signals, undefined)
   assert.equal(calendar?.private, true)
   assert.equal(calendar?.cost?.class, "free")
   assert.equal(calendar?.maxBytes, 65_536)

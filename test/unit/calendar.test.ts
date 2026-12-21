@@ -82,6 +82,94 @@ test("an event without an id or a start is left out, never invented", async () =
   assert.deepEqual(answer.data.items.map((item) => item.id), ["ev-04"])
 })
 
+test("a time is a real calendar instant: seconds are required, and no day or hour a calendar does not have", async () => {
+  const times: readonly (readonly [string, boolean])[] = [
+    ["2026-11-25T10:00:00Z", true],
+    ["2026-11-25T10:00:00.123456Z", true],
+    ["2026-11-25T10:00:00+05:30", true],
+    ["2026-11-25T10:00:00-23:59", true],
+    ["2026-11-25T10:00Z", false],
+    ["2026-11-25T10:00:00", false],
+    ["2026-02-30T10:00:00Z", false],
+    ["2026-02-29T10:00:00Z", false],
+    ["2024-02-29T10:00:00Z", true],
+    ["2026-04-31T10:00:00Z", false],
+    ["2026-13-01T10:00:00Z", false],
+    ["2026-00-10T10:00:00Z", false],
+    ["2026-11-00T10:00:00Z", false],
+    ["2026-11-25T24:00:00Z", false],
+    ["2026-11-25T10:60:00Z", false],
+    ["2026-11-25T10:00:60Z", false],
+    ["2026-11-25T10:00:00+24:00", false],
+    ["2026-11-25T10:00:00+05:60", false],
+  ]
+  for (const [time, kept] of times) {
+    const answer = await upcomingMeetings(search({ events: [{ calendar_id: "ev-01", title: "Event", start_time: time }] }), "work", NOW)
+    assert.equal(answer.data.items.length === 1, kept, time)
+  }
+  // A nested date and date-time are read the same way, and a whole-day date is a day the calendar keeps.
+  const nested = await upcomingMeetings(
+    search({ events: [{ calendar_id: "ev-01", title: "Event", start: { date_time: "2026-02-30T10:00:00Z" } }, { calendar_id: "ev-02", title: "Day", start: { date: "2026-02-30" } }] }),
+    "work",
+    NOW,
+  )
+  assert.deepEqual(nested.data.items, [])
+  // Every instant the agenda keeps is one a consumer's own check accepts, and so is every whole-day date.
+  const accepted = await upcomingMeetings(
+    search({ events: [{ calendar_id: "ev-01", title: "Offset", start_time: "2026-11-25T10:00:00+05:30" }, { calendar_id: "ev-02", title: "Day", start: "2026-11-26" }] }),
+    "work",
+    NOW,
+  )
+  assert.deepEqual(accepted.data.items.map((item) => item.start), ["2026-11-25T10:00:00+05:30", "2026-11-26"])
+  const snapshot = acceptAnswer(CALENDAR, "work", accepted)
+  if (!snapshot.ok) throw new Error(snapshot.failure.message)
+  assert.equal(snapshot.kind, "snapshot")
+})
+
+test("a link is bounded on its encoded form, so a non-ASCII one that expands past the limit is left out", async () => {
+  const ascii = `https://meet.example.test/${"u".repeat(1500)}`
+  const expanding = `https://meet.example.test/${"日".repeat(700)}`
+  assert.ok(expanding.length < 2048, "the link is short before encoding")
+  const answer = await upcomingMeetings(
+    search({
+      events: [
+        { calendar_id: "ev-01", title: "Kept", start_time: "2026-11-25T10:00:00Z", conference_url: ascii },
+        { calendar_id: "ev-02", title: "Dropped", start_time: "2026-11-25T11:00:00Z", conference_url: expanding, html_link: expanding },
+      ],
+    }),
+    "work",
+    NOW,
+  )
+  assert.equal(answer.data.items[0]?.joinUrl, ascii)
+  assert.equal(answer.data.items[1]?.joinUrl, undefined, "the encoded link is over 2048 characters")
+  assert.equal(answer.data.items[1]?.url, undefined, "the encoded link is over 2048 characters")
+  const checked = OUTPUTS.agenda.check(answer.data)
+  if (!checked.ok) throw new Error(checked.problems.join("; "))
+})
+
+test("a secret is screened across every shown field, and across a cut that would split one in two", async () => {
+  // A token the contract's screen names, assembled so no credential-shaped literal is committed.
+  const token = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_")
+  // The title is cut to 120, and this secret straddles that cut: the screen sees the whole title, not the cut.
+  const straddling = `${"x".repeat(110)} ${token}`
+  assert.ok(straddling.length > 120, "the title is longer than the cut")
+  assert.equal(straddling.slice(0, 120).includes("Q7r8"), false, "the cut alone would hide the secret's end")
+  const answer = await upcomingMeetings(
+    search({
+      events: [
+        { calendar_id: "ev-01", title: straddling, start_time: "2026-11-25T10:00:00Z" },
+        { calendar_id: "ev-02", title: "Calendar", calendar_name: token, start_time: "2026-11-25T11:00:00Z" },
+        { calendar_id: "ev-03", title: "Joins", conference_url: `https://meet.example.test/r?token=${token}`, start_time: "2026-11-25T12:00:00Z" },
+        { calendar_id: "ev-04", title: "Place", location: token, start_time: "2026-11-25T13:00:00Z" },
+        { calendar_id: "ev-05", title: "Fine", start_time: "2026-11-25T14:00:00Z" },
+      ],
+    }),
+    "work",
+    NOW,
+  )
+  assert.deepEqual(answer.data.items.map((item) => item.id), ["ev-05"], "the event whose text holds no secret is the only one kept")
+})
+
 test("a whole-day event is kept as a date and marked all-day", async () => {
   const answer = await upcomingMeetings(search({ events: [{ calendar_id: "ev-01", title: "Offsite", start: "2026-11-26" }] }), "work", NOW)
   assert.deepEqual(answer.data.items[0], { id: "ev-01", title: "Offsite", start: "2026-11-26", allDay: true })

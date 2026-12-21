@@ -1,12 +1,10 @@
 # Changelog
 
-## 0.0.13 (2026-12-20)
-
-### Added
+**Pending changes**
 
 - **The calendar agenda.** A `wisprflow.calendar` snapshot source and its `calendar_agenda` read: the next 24 hours of
   upcoming meetings on one account's calendar, as the contract's `agenda` output, soonest first, at most 50 items and
-  64 KB per answer. It reads `list_upcoming_meetings`, declares a `bus` signal, and refuses an event whose title holds
+  64 KB per answer. It reads `list_upcoming_meetings`, and refuses an event whose title, place, calendar or link holds
   a secret.
 - **Eight typed writes.** `wisprflow.notes-append`, `wisprflow.notes-edit`, `wisprflow.folder-create`,
   `wisprflow.folder-rename`, `wisprflow.folder-add-meeting`, `wisprflow.folder-remove-meeting`,
@@ -16,9 +14,6 @@
   `reversible`.
 - **One bus event.** `events.changed` is declared, and each of the eight commits emits one `changed` nudge after its
   write.
-
-### Changed
-
 - **Ten more pass-through tools.** `add_to_meeting_notes`, `edit_meeting_notes`, `create_folder`, `rename_folder`,
   `add_meeting_to_folder`, `remove_meeting_from_folder`, `add_series_to_folder`, `stop_adding_series_to_folder`,
   `get_meeting_attachments` and `list_series_rules` are now declared, so every one of the vendor's 26 live tools is in
@@ -29,14 +24,11 @@
   `fixtures/conformance.json` records the calendar snapshot, one preview and one commit per action, the five grant cases
   and an RPC input for every plan, so the host gate proves each confirm-then-commit path.
 
-### Presentation
+## 0.0.13 (2026-12-20)
 
 - Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.
+- Pin `plugin-contract` `v0.10.0`, commit `2b82d278d07186852382fba26b51f974f3529466`.
 - Check the connection metadata and exported artwork in the packed plugin.
-
-### Pin
-
-- `plugin-contract` at `v0.10.0`, commit `2b82d278d07186852382fba26b51f974f3529466`.
 
 ## 0.0.12 (2026-12-19)
 

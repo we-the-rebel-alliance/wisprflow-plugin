@@ -440,6 +440,9 @@
         "operations": [
           "search_meetings"
         ],
+        "signals": [
+          "bus"
+        ],
         "cadence": {
           "suggestMinutes": 5
         },
@@ -465,6 +468,9 @@
         "operations": [
           "search_meetings"
         ],
+        "signals": [
+          "bus"
+        ],
         "cadence": {
           "suggestMinutes": 5
         },
@@ -489,9 +495,6 @@
         },
         "operations": [
           "list_upcoming_meetings"
-        ],
-        "signals": [
-          "bus"
         ],
         "private": true,
         "cost": {

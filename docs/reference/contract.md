@@ -14,7 +14,9 @@ summaries, Scratchpad notes, folders, calendar events and contact details, and r
 `needs_sign_in` or `error`.
 
 Each alias is its own MCP server, OAuth session, permission rule and cursor, so two or more Wispr Flow accounts never
-share one. The plugin stores no credential and no meeting, and it has no write.
+share one. The plugin stores no credential and no meeting. It reads three sources and writes through eight
+preview-then-commit actions: a plan previews one change and writes nothing, and the commit runs one vendor tool from
+the plan it kept, once.
 
 ## Not for
 
@@ -25,8 +27,8 @@ and the fence. [OpenCode](https://github.com/anomalyco/opencode) hosts and loads
 transport, permission prompts and limits. Each other provider's plugin holds its own integration with its vendor's API
 or MCP server.
 
-It is not a Wispr Flow client library, CLI or MCP server for other software to import or call. This repository is
-Wispr Flow's reads for an OpenCode session alone.
+It is not a Wispr Flow client library, CLI or MCP server for other software to import or call. This repository is one
+OpenCode plugin for Wispr Flow: three sources to read and eight preview-then-commit actions to write.
 
 ## Publishes
 

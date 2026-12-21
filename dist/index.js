@@ -5577,8 +5577,8 @@ var require_cst_visit = __commonJS({
     visit.REMOVE = REMOVE;
     visit.itemAtPath = (cst, path) => {
       let item2 = cst;
-      for (const [field, index] of path) {
-        const tok = item2?.[field];
+      for (const [field2, index] of path) {
+        const tok = item2?.[field2];
         if (tok && "items" in tok) {
           item2 = tok.items[index];
         } else
@@ -5588,8 +5588,8 @@ var require_cst_visit = __commonJS({
     };
     visit.parentCollection = (cst, path) => {
       const parent = visit.itemAtPath(cst, path.slice(0, -1));
-      const field = path[path.length - 1][0];
-      const coll = parent?.[field];
+      const field2 = path[path.length - 1][0];
+      const coll = parent?.[field2];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
@@ -5598,11 +5598,11 @@ var require_cst_visit = __commonJS({
       let ctrl = visitor(item2, path);
       if (typeof ctrl === "symbol")
         return ctrl;
-      for (const field of ["key", "value"]) {
-        const token = item2[field];
+      for (const field2 of ["key", "value"]) {
+        const token = item2[field2];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path.concat([[field2, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5612,7 +5612,7 @@ var require_cst_visit = __commonJS({
               i -= 1;
             }
           }
-          if (typeof ctrl === "function" && field === "key")
+          if (typeof ctrl === "function" && field2 === "key")
             ctrl = ctrl(item2, path);
         }
       }
@@ -10468,14 +10468,14 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     const shape = zod.def.shape;
     const propValues = {};
     for (const key in shape) {
-      const field = shape[key]._zod;
-      if (field.values) {
+      const field2 = shape[key]._zod;
+      if (field2.values) {
         if (!Object.prototype.hasOwnProperty.call(propValues, key)) {
           assignProp(propValues, key, /* @__PURE__ */ new Set());
         }
-        for (const v of field.values)
+        for (const v of field2.values)
           propValues[key].add(v);
-        if (field.optin !== void 0)
+        if (field2.optin !== void 0)
           propValues[key].add(void 0);
       }
     }
@@ -14106,8 +14106,8 @@ var objectProcessor = (schema, ctx, _json, params) => {
   }
   const requiredKeys = [];
   for (const key of Object.keys(shape)) {
-    const field = def.shape[key];
-    if (ctx.io === "input" ? inputOptin(field) === void 0 : field._zod.optout === void 0) {
+    const field2 = def.shape[key];
+    if (ctx.io === "input" ? inputOptin(field2) === void 0 : field2._zod.optout === void 0) {
       requiredKeys.push(key);
     }
   }
@@ -17103,9 +17103,9 @@ function validateAuditRecord(value) {
   if (!checked2.ok) {
     const first = checked2.problems[0] ?? "the audit record does not match its schema";
     const colon = first.indexOf(": ");
-    const field = colon > 0 ? first.slice(0, colon).split(".")[0].split("[")[0] : "(root)";
+    const field2 = colon > 0 ? first.slice(0, colon).split(".")[0].split("[")[0] : "(root)";
     const message2 = colon > 0 ? first.slice(colon + 2) : first;
-    return { ok: false, field: field === "the value" ? "(root)" : field, message: message2 };
+    return { ok: false, field: field2 === "the value" ? "(root)" : field2, message: message2 };
   }
   const record22 = checked2.value;
   if (record22.seq === 1 && record22.prev_hash !== GENESIS_PREV_HASH) {
@@ -17144,13 +17144,13 @@ function validateCostLine(value) {
   if (checked2.ok) return { ok: true, line: checked2.value };
   const first = checked2.problems[0] ?? "The cost line does not match the schema.";
   const colon = first.indexOf(": ");
-  let field = colon > 0 ? first.slice(0, colon).split(".")[0].split("[")[0] : "(root)";
+  let field2 = colon > 0 ? first.slice(0, colon).split(".")[0].split("[")[0] : "(root)";
   const message2 = colon > 0 ? first.slice(colon + 2) : first;
-  if (field === "the value") {
+  if (field2 === "the value") {
     const reqMatch = /expected \S+, received undefined/.test(message2) ? void 0 : /Unrecognized key.*?"([^"]+)"/.exec(message2)?.[1];
-    field = reqMatch ?? "(root)";
+    field2 = reqMatch ?? "(root)";
   }
-  return { ok: false, field, message: message2 };
+  return { ok: false, field: field2, message: message2 };
 }
 var CONTRACT_RULES = Object.freeze({
   version: 1,
@@ -17359,24 +17359,24 @@ var fieldSchema = strictObject({
   pseudonym: _enum(PSEUDONYM_KINDS).optional(),
   enum: array(string2().min(1)).min(1).optional(),
   pattern: string2().min(1).optional()
-}).superRefine((field, context) => {
-  if (field.class !== "personal" && field.pseudonym !== void 0) {
+}).superRefine((field2, context) => {
+  if (field2.class !== "personal" && field2.pseudonym !== void 0) {
     context.addIssue({ code: "custom", path: ["pseudonym"], message: "pseudonym may only be set on a personal field" });
   }
-  if (field.enum !== void 0) {
-    if (field.class !== "metadata" || field.type !== "string") {
+  if (field2.enum !== void 0) {
+    if (field2.class !== "metadata" || field2.type !== "string") {
       context.addIssue({ code: "custom", path: ["enum"], message: "enum may only be set on a metadata string field" });
     }
-    if (new Set(field.enum).size !== field.enum.length) {
+    if (new Set(field2.enum).size !== field2.enum.length) {
       context.addIssue({ code: "custom", path: ["enum"], message: "enum must not repeat a value" });
     }
   }
-  if (field.pattern !== void 0) {
-    if (field.class !== "metadata" || field.type !== "string") {
+  if (field2.pattern !== void 0) {
+    if (field2.class !== "metadata" || field2.type !== "string") {
       context.addIssue({ code: "custom", path: ["pattern"], message: "pattern may only be set on a metadata string field" });
     } else {
       try {
-        new RegExp(field.pattern, "u");
+        new RegExp(field2.pattern, "u");
       } catch {
         context.addIssue({ code: "custom", path: ["pattern"], message: "pattern must be a valid regular expression" });
       }
@@ -17857,9 +17857,9 @@ function validateDeclaredFields(data, declared, problems) {
   }
   const byPointer = /* @__PURE__ */ new Map();
   const hasChildren = /* @__PURE__ */ new Set();
-  for (const field of declared.fields) {
-    byPointer.set(field.pointer, field);
-    const parts = field.pointer.slice(1).split("/");
+  for (const field2 of declared.fields) {
+    byPointer.set(field2.pointer, field2);
+    const parts = field2.pointer.slice(1).split("/");
     let prefix = "";
     hasChildren.add("");
     for (let i = 0; i < parts.length - 1; i += 1) {
@@ -17869,8 +17869,8 @@ function validateDeclaredFields(data, declared, problems) {
   }
   function walk(node2, pointer, dotPath) {
     if (pointer !== "") {
-      const field = byPointer.get(pointer);
-      if (field === void 0) {
+      const field2 = byPointer.get(pointer);
+      if (field2 === void 0) {
         if (!hasChildren.has(pointer)) {
           problems.push(`${dotPath}: is not declared in ${declared.type}`);
           return;
@@ -17881,20 +17881,20 @@ function validateDeclaredFields(data, declared, problems) {
         }
       } else {
         const isRequired = (REQUIRED_FIELDS[declared.type] ?? []).includes(pointer.slice(1));
-        if (node2 === null && !isRequired && (!hasChildren.has(pointer) || field.type === "object")) return;
-        if (!matchesJsonType(node2, field.type)) {
-          problems.push(`${dotPath}: must be ${field.type}`);
+        if (node2 === null && !isRequired && (!hasChildren.has(pointer) || field2.type === "object")) return;
+        if (!matchesJsonType(node2, field2.type)) {
+          problems.push(`${dotPath}: must be ${field2.type}`);
           return;
         }
-        if (field.type === "string" && typeof node2 === "string") {
-          if (field.enum !== void 0 && !field.enum.includes(node2)) {
-            problems.push(`${dotPath}: must be one of ${field.enum.join(", ")}`);
+        if (field2.type === "string" && typeof node2 === "string") {
+          if (field2.enum !== void 0 && !field2.enum.includes(node2)) {
+            problems.push(`${dotPath}: must be one of ${field2.enum.join(", ")}`);
             return;
           }
-          if (field.pattern !== void 0) {
+          if (field2.pattern !== void 0) {
             try {
-              if (!new RegExp(field.pattern, "u").test(node2)) {
-                problems.push(`${dotPath}: does not match pattern ${field.pattern}`);
+              if (!new RegExp(field2.pattern, "u").test(node2)) {
+                problems.push(`${dotPath}: does not match pattern ${field2.pattern}`);
                 return;
               }
             } catch {
@@ -17903,7 +17903,7 @@ function validateDeclaredFields(data, declared, problems) {
             }
           }
         }
-        if (!hasChildren.has(pointer) || field.type !== "object") return;
+        if (!hasChildren.has(pointer) || field2.type !== "object") return;
       }
     }
     if (typeof node2 === "object" && node2 !== null && !Array.isArray(node2)) {
@@ -21416,9 +21416,9 @@ var egress = strictObject({
   hosts: array(egressHost).min(1).describe("Every host the plugin's code, or a binary it runs, calls to read or act. Not a host it only displays as a link."),
   authorization: array(egressHost).describe("The authorisation server and token endpoint hosts a sign-in uses. Empty when sign-in is a key.")
 }).superRefine((value, context) => {
-  for (const field of ["hosts", "authorization"]) {
-    if (new Set(value[field]).size !== value[field].length) {
-      context.addIssue({ code: "custom", path: [field], message: "must not repeat a host" });
+  for (const field2 of ["hosts", "authorization"]) {
+    if (new Set(value[field2]).size !== value[field2].length) {
+      context.addIssue({ code: "custom", path: [field2], message: "must not repeat a host" });
     }
   }
 }).describe("The hosts the plugin calls, and the authorisation server a sign-in uses. Absent: it declares none.");
@@ -21627,12 +21627,12 @@ var normalizedMCPTool = (tool) => tool.replace(/[^A-Za-z0-9_-]/g, "_").toLowerCa
 var guestToolsField = array(string2().regex(METHOD_NAME, { error: "must be a tool name such as done" })).max(64).describe("Tools a plugin's helper adds on another machine, such as the guest's done tool. They are names for T0, not methods this plugin registers.");
 var methodsField = record(methodName, methodItem).superRefine((methods, context) => {
   const wildcard2 = methods["mcp:*"];
-  for (const field of ["description", "input", "intent"]) {
-    if (wildcard2?.[field] === void 0) continue;
+  for (const field2 of ["description", "input", "intent"]) {
+    if (wildcard2?.[field2] === void 0) continue;
     context.addIssue({
       code: "custom",
-      path: ["mcp:*", field],
-      message: `mcp:* is a wildcard and has no one tool, so it cannot carry a ${field === "description" ? "description" : field === "input" ? "input schema" : "intent flag"}; put it on an mcp:<tool> row`
+      path: ["mcp:*", field2],
+      message: `mcp:* is a wildcard and has no one tool, so it cannot carry a ${field2 === "description" ? "description" : field2 === "input" ? "input schema" : "intent flag"}; put it on an mcp:<tool> row`
     });
   }
   const groups = /* @__PURE__ */ new Map();
@@ -21861,13 +21861,13 @@ function checkManifest(value, options = {}) {
   }
   const parsed = {};
   for (const key of Object.keys(value)) if (EXTENSION_KEY.test(key)) parsed[key] = value[key];
-  for (const [key, field] of Object.entries(fields)) {
+  for (const [key, field2] of Object.entries(fields)) {
     const raw = value[key];
     if (raw === void 0) {
-      if (field.required) problems.push(`capabilities.${key}: Required`);
+      if (field2.required) problems.push(`capabilities.${key}: Required`);
       continue;
     }
-    const result = field.schema.safeParse(raw);
+    const result = field2.schema.safeParse(raw);
     if (result.success) parsed[key] = result.data;
     else problems.push(...problemsOf2(result.error).map((problem) => `capabilities.${key}${problem.slice("capabilities".length)}`));
   }
@@ -22684,7 +22684,7 @@ function checkedOutput(entry, value) {
 var PLAN_FIELDS = ["output", "reaches", "changes", "cost", "trust"];
 function publicPlan(planId, answer) {
   const value = { planId, method: answer["method"] };
-  for (const field of PLAN_FIELDS) if (Object.hasOwn(answer, field)) value[field] = answer[field];
+  for (const field2 of PLAN_FIELDS) if (Object.hasOwn(answer, field2)) value[field2] = answer[field2];
   return value;
 }
 function failureOf(entry, error2, secret) {
@@ -23953,29 +23953,70 @@ var ID_MAX = 128;
 var URL_MAX = 2048;
 var record4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var text4 = (value) => typeof value === "string" && value.trim() !== "" ? value.trim() : typeof value === "number" && Number.isFinite(value) ? String(value) : void 0;
-var ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-var DATE = /^\d{4}-\d{2}-\d{2}$/;
+var ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+var DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 var CONTROL4 = new RegExp("\\p{Cc}", "gu");
+function field(value, within) {
+  if (value === void 0) return void 0;
+  const number3 = Number(value);
+  return Number.isSafeInteger(number3) && within(number3) ? number3 : void 0;
+}
+function daysInMonth2(year, month) {
+  if (month === 2) return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0 ? 29 : 28;
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+function realDate(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth2(year, month)) return false;
+  const kept = new Date(Date.UTC(year, month - 1, day));
+  return kept.getUTCFullYear() === year && kept.getUTCMonth() === month - 1 && kept.getUTCDate() === day;
+}
+function realInstant(match) {
+  const year = field(match[1], (value) => value >= 0);
+  const month = field(match[2], (value) => value >= 1 && value <= 12);
+  const day = field(match[3], (value) => value >= 1 && value <= 31);
+  const hours = field(match[4], (value) => value >= 0 && value <= 23);
+  const minutes = field(match[5], (value) => value >= 0 && value <= 59);
+  const seconds = field(match[6], (value) => value >= 0 && value <= 59);
+  if (year === void 0 || month === void 0 || day === void 0 || hours === void 0 || minutes === void 0 || seconds === void 0) return false;
+  if (!realDate(year, month, day)) return false;
+  if (match[8] === void 0) return true;
+  return field(match[9], (value) => value >= 0 && value <= 23) !== void 0 && field(match[10], (value) => value >= 0 && value <= 59) !== void 0;
+}
+function realDay(match) {
+  const year = field(match[1], (value) => value >= 0);
+  const month = field(match[2], (value) => value >= 1 && value <= 12);
+  const day = field(match[3], (value) => value >= 1 && value <= 31);
+  return year !== void 0 && month !== void 0 && day !== void 0 && realDate(year, month, day);
+}
 function timeOf2(value) {
   if (typeof value === "string") {
     const at = value.trim();
-    if (DATE.test(at) && Number.isFinite(Date.parse(at))) return { at, allDay: true };
-    if (ISO.test(at) && Number.isFinite(Date.parse(at))) return { at, allDay: false };
+    const date6 = DATE.exec(at);
+    if (date6 !== null && realDay(date6)) return { at, allDay: true };
+    const instant = ISO.exec(at);
+    if (instant !== null && realInstant(instant)) return { at, allDay: false };
     return void 0;
   }
   if (!record4(value)) return void 0;
   const dateTime = text4(value["date_time"] ?? value["dateTime"]);
-  if (dateTime !== void 0 && ISO.test(dateTime) && Number.isFinite(Date.parse(dateTime))) return { at: dateTime, allDay: false };
+  if (dateTime !== void 0) {
+    const instant = ISO.exec(dateTime);
+    if (instant !== null && realInstant(instant)) return { at: dateTime, allDay: false };
+  }
   const date5 = text4(value["date"]);
-  if (date5 !== void 0 && DATE.test(date5) && Number.isFinite(Date.parse(date5))) return { at: date5, allDay: true };
+  if (date5 !== void 0) {
+    const day = DATE.exec(date5);
+    if (day !== null && realDay(day)) return { at: date5, allDay: true };
+  }
   return void 0;
 }
 function https(value) {
   const candidate = text4(value);
-  if (candidate === void 0 || candidate.length > URL_MAX || /\s/.test(candidate)) return void 0;
+  if (candidate === void 0 || /\s/.test(candidate)) return void 0;
   try {
     const url2 = new URL(candidate);
-    return url2.protocol === "https:" && !url2.username && !url2.password ? url2.href : void 0;
+    if (url2.protocol !== "https:" || url2.username || url2.password) return void 0;
+    return url2.href.length <= URL_MAX ? url2.href : void 0;
   } catch {
     return void 0;
   }
@@ -24009,25 +24050,28 @@ function itemOf(event) {
   const join3 = https(event["conference_url"] ?? event["join_url"] ?? event["hangout_link"] ?? event["meeting_url"]);
   const url2 = https(event["html_link"] ?? event["url"]);
   return {
-    id,
-    title: title === void 0 ? "Untitled event" : oneLine2(title, TITLE_MAX),
-    start: start.at,
-    ...end === void 0 || end.allDay !== start.allDay ? {} : { end: end.at },
-    ...start.allDay ? { allDay: true } : {},
-    ...location === void 0 ? {} : { location: oneLine2(location, LOCATION_MAX) },
-    ...calendar === void 0 ? {} : { calendar: oneLine2(calendar, CALENDAR_MAX) },
-    ...join3 === void 0 ? {} : { joinUrl: join3 },
-    ...url2 === void 0 ? {} : { url: url2 }
+    item: {
+      id,
+      title: title === void 0 ? "Untitled event" : oneLine2(title, TITLE_MAX),
+      start: start.at,
+      ...end === void 0 || end.allDay !== start.allDay ? {} : { end: end.at },
+      ...start.allDay ? { allDay: true } : {},
+      ...location === void 0 ? {} : { location: oneLine2(location, LOCATION_MAX) },
+      ...calendar === void 0 ? {} : { calendar: oneLine2(calendar, CALENDAR_MAX) },
+      ...join3 === void 0 ? {} : { joinUrl: join3 },
+      ...url2 === void 0 ? {} : { url: url2 }
+    },
+    raw: [title ?? "", location ?? "", calendar ?? "", join3 ?? "", url2 ?? ""].join(" ")
   };
 }
 async function upcomingMeetings(search, account, now) {
   const answer = await search({ window_hours: WINDOW_HOURS, limit: PAGE_SIZE2 });
   const items = [];
   for (const event of eventsOf(answer)) {
-    const item2 = itemOf(event);
-    if (item2 === void 0) continue;
-    if (secretKinds(`${item2.title} ${item2.location ?? ""}`).length > 0) continue;
-    items.push(item2);
+    const read = itemOf(event);
+    if (read === void 0) continue;
+    if (secretKinds(read.raw).length > 0) continue;
+    items.push(read.item);
   }
   const kept = items.sort((left, right) => Date.parse(left.start) - Date.parse(right.start) || left.id.localeCompare(right.id)).slice(0, MAX_ITEMS);
   const rangeEnd = new Date(now + WINDOW_HOURS * 36e5).toISOString();
@@ -24410,14 +24454,15 @@ function objectOf(result) {
 var word = (value) => typeof value === "string" && WORD.test(value) ? value : void 0;
 var identifier = (value) => typeof value === "string" && IDENTIFIER.test(value) ? value : void 0;
 var count = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1e6 ? value : void 0;
-var madeID = (answer) => identifier(answer["folder_id"]) ?? identifier(answer["id"]) ?? identifier(answer["rule_id"]) ?? identifier(answer["new_id"]);
+var madeID = (answer) => identifier(answer["id"]) ?? identifier(answer["new_id"]);
+var madeRuleID = (answer) => identifier(answer["rule_id"]) ?? identifier(answer["id"]) ?? identifier(answer["new_id"]);
 function writeFacts(result) {
   const answer = objectOf(result);
   if (answer === void 0) return {};
   const outcome = word(answer["outcome"] ?? answer["status"] ?? answer["result"]);
   const meetingID = identifier(answer["meeting_id"]);
   const folderID = identifier(answer["folder_id"]);
-  const ruleID = identifier(answer["rule_id"]);
+  const ruleID = madeRuleID(answer);
   const newID = madeID(answer);
   const added = count(answer["added_count"]);
   const removed = count(answer["removed_count"]);
@@ -24487,46 +24532,46 @@ function invalidRequest(what, next) {
 function extraFields(input, allowed) {
   return Object.keys(input).filter((key) => !allowed.includes(key));
 }
-function reference(value, field, next) {
+function reference(value, field2, next) {
   const ref = typeof value === "string" ? value.trim() : "";
   if (ref === "" || ref.length > ID_MAX2 || new RegExp("\\p{Cc}", "u").test(ref) || /\s/.test(ref)) {
-    throw invalidRequest(`${field} is not an id Wispr Flow writes`, next);
+    throw invalidRequest(`${field2} is not an id Wispr Flow writes`, next);
   }
   return ref;
 }
-function meetingReference(value, field = "meeting_id") {
-  return reference(value, field, "Pass a meeting id from Wispr Flow's own meeting tools, such as the id search_meetings answered.");
+function meetingReference(value, field2 = "meeting_id") {
+  return reference(value, field2, "Pass a meeting id from Wispr Flow's own meeting tools, such as the id search_meetings answered.");
 }
-function calendarReference(value, field = "calendar_id") {
-  return reference(value, field, "Pass a calendar id from list_upcoming_meetings, search_calendar_events or resolve_calendar_link.");
+function calendarReference(value, field2 = "calendar_id") {
+  return reference(value, field2, "Pass a calendar id from list_upcoming_meetings, search_calendar_events or resolve_calendar_link.");
 }
-function folderReference(value, field = "folder_id") {
-  return reference(value, field, "Pass a folder id from list_folders, or the folder_id create_folder answered.");
+function folderReference(value, field2 = "folder_id") {
+  return reference(value, field2, "Pass a folder id from list_folders, or the folder_id create_folder answered.");
 }
-function ruleReference(value, field = "rule_id") {
-  return reference(value, field, "Pass a rule id from list_series_rules, or commit the plan add_series_to_folder answered.");
+function ruleReference(value, field2 = "rule_id") {
+  return reference(value, field2, "Pass a rule id from list_series_rules, or commit the plan add_series_to_folder answered.");
 }
-function folderName(value, max, field = "name") {
+function folderName(value, max, field2 = "name") {
   const text5 = typeof value === "string" ? value.replace(CONTROL5, " ").replace(/\s+/g, " ").trim() : "";
-  if (text5 === "") throw invalidRequest(`${field} is empty`, `Pass a ${field} of 1 to ${max} characters.`);
+  if (text5 === "") throw invalidRequest(`${field2} is empty`, `Pass a ${field2} of 1 to ${max} characters.`);
   if (text5.length > max) {
-    throw invalidRequest(`${field} is ${text5.length} characters, over ${max}`, `Shorten the ${field} to at most ${max} characters.`);
+    throw invalidRequest(`${field2} is ${text5.length} characters, over ${max}`, `Shorten the ${field2} to at most ${max} characters.`);
   }
   return text5;
 }
-function prose(value, max, field, allowEmpty = false) {
-  if (typeof value !== "string") throw invalidRequest(`${field} is not text`, `Pass ${field} as text of ${allowEmpty ? "0" : "1"} to ${max} characters.`);
+function prose(value, max, field2, allowEmpty = false) {
+  if (typeof value !== "string") throw invalidRequest(`${field2} is not text`, `Pass ${field2} as text of ${allowEmpty ? "0" : "1"} to ${max} characters.`);
   const text5 = value.replace(/\r\n/g, "\n").replace(PROSE_CONTROL, "");
   const trimmed = text5.trim();
-  if (!allowEmpty && trimmed === "") throw invalidRequest(`${field} is empty`, `Pass ${field} of 1 to ${max} characters.`);
+  if (!allowEmpty && trimmed === "") throw invalidRequest(`${field2} is empty`, `Pass ${field2} of 1 to ${max} characters.`);
   if (text5.length > max) {
-    throw invalidRequest(`${field} is ${text5.length} characters, over ${max}`, `Send less text, at most ${max} characters in one ${field}.`);
+    throw invalidRequest(`${field2} is ${text5.length} characters, over ${max}`, `Send less text, at most ${max} characters in one ${field2}.`);
   }
   return text5;
 }
-function oneOf(value, allowed, field) {
+function oneOf(value, allowed, field2) {
   if (typeof value !== "string" || !allowed.includes(value)) {
-    throw invalidRequest(`${field} is not one of ${allowed.join(", ")}`, `Pass ${field} as one of ${allowed.join(", ")}.`);
+    throw invalidRequest(`${field2} is not one of ${allowed.join(", ")}`, `Pass ${field2} as one of ${allowed.join(", ")}.`);
   }
   return value;
 }
@@ -24732,7 +24777,7 @@ function planFolderAddSeriesHandler(_runtime) {
         },
         { folder_id: request.folderID, ...request.meetingID === void 0 ? {} : { meeting_id: request.meetingID }, ...request.calendarID === void 0 ? {} : { calendar_id: request.calendarID }, scope: request.scope },
         [
-          `Add ${from} of the series of ${subject} to the folder ${request.folderID}, and file each new one after it is recorded.`,
+          `Add ${from} of ${subject} to the folder ${request.folderID}, and file each new one after it is recorded.`,
           "Everyone who can see a shared folder then sees these meetings and, when the company allows it, their transcripts. wisprflow.folder-remove-series undoes this."
         ]
       );
@@ -24753,7 +24798,8 @@ function commitFolderAddSeriesHandler(runtime) {
       return commitAnswer(call.account, {
         account: call.account,
         folder_id: facts.folderID ?? request.folderID,
-        ...facts.ruleID === void 0 && facts.newID === void 0 ? {} : { rule_id: facts.ruleID ?? facts.newID },
+        // `ruleID` is `rule_id`, or one fresh id: the folder's own id never names a rule.
+        ...facts.ruleID === void 0 ? {} : { rule_id: facts.ruleID },
         ...request.meetingID === void 0 ? {} : { meeting_id: request.meetingID },
         ...request.calendarID === void 0 ? {} : { calendar_id: request.calendarID },
         scope: request.scope,
@@ -25089,7 +25135,7 @@ function commitFolderRemoveSeriesHandler(runtime) {
         ...facts.folderID === void 0 && request.folderID === void 0 ? {} : { folder_id: facts.folderID ?? request.folderID },
         stopped: record6["stopped"] === true,
         ...facts.removed === void 0 ? {} : { removed_count: facts.removed },
-        ...typeof record6["unchecked_count"] === "number" && Number.isSafeInteger(record6["unchecked_count"]) ? { unchecked_count: record6["unchecked_count"] } : {},
+        ...typeof record6["unchecked_count"] === "number" && Number.isSafeInteger(record6["unchecked_count"]) && record6["unchecked_count"] >= 0 ? { unchecked_count: record6["unchecked_count"] } : {},
         past_meetings: request.pastMeetings,
         ...facts.outcome === void 0 ? {} : { outcome: oneLine3(facts.outcome, 64) },
         trust: UNTRUSTED

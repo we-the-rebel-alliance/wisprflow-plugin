@@ -141,7 +141,7 @@ export function planFolderAddSeriesHandler(_runtime: HandlerRuntime): MethodHand
         },
         { folder_id: request.folderID, ...(request.meetingID === undefined ? {} : { meeting_id: request.meetingID }), ...(request.calendarID === undefined ? {} : { calendar_id: request.calendarID }), scope: request.scope },
         [
-          `Add ${from} of the series of ${subject} to the folder ${request.folderID}, and file each new one after it is recorded.`,
+          `Add ${from} of ${subject} to the folder ${request.folderID}, and file each new one after it is recorded.`,
           "Everyone who can see a shared folder then sees these meetings and, when the company allows it, their transcripts. wisprflow.folder-remove-series undoes this.",
         ],
       )
@@ -165,7 +165,8 @@ export function commitFolderAddSeriesHandler(runtime: HandlerRuntime): MethodHan
       return commitAnswer(call.account, {
         account: call.account,
         folder_id: facts.folderID ?? request.folderID,
-        ...(facts.ruleID === undefined && facts.newID === undefined ? {} : { rule_id: facts.ruleID ?? facts.newID }),
+        // `ruleID` is `rule_id`, or one fresh id: the folder's own id never names a rule.
+        ...(facts.ruleID === undefined ? {} : { rule_id: facts.ruleID }),
         ...(request.meetingID === undefined ? {} : { meeting_id: request.meetingID }),
         ...(request.calendarID === undefined ? {} : { calendar_id: request.calendarID }),
         scope: request.scope,

@@ -746,7 +746,7 @@
             "trust": "untrusted"
           },
           "changes": [
-            "Add every past and future meeting in the series of the series of the meeting w-01 to the folder fol-01, and file each new one after it is recorded.",
+            "Add every past and future meeting in the series of the meeting w-01 to the folder fol-01, and file each new one after it is recorded.",
             "Everyone who can see a shared folder then sees these meetings and, when the company allows it, their transcripts. wisprflow.folder-remove-series undoes this."
           ],
           "trust": "untrusted"
@@ -757,10 +757,11 @@
           "output": {
             "account": "work",
             "folder_id": "fol-01",
-            "rule_id": "fol-01",
+            "rule_id": "rule-01",
             "meeting_id": "w-01",
             "scope": "all",
-            "outcome": "ok",
+            "added_count": 3,
+            "outcome": "added",
             "trust": "untrusted"
           },
           "trust": "untrusted"
@@ -791,9 +792,10 @@
           "output": {
             "account": "work",
             "rule_id": "rule-01",
-            "stopped": false,
+            "stopped": true,
+            "removed_count": 0,
+            "unchecked_count": 0,
             "past_meetings": "keep",
-            "outcome": "ok",
             "trust": "untrusted"
           },
           "trust": "untrusted"

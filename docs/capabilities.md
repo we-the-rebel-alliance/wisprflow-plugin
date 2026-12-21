@@ -103,8 +103,9 @@ Every method, source, action and bus event the manifest declares.
 - **The sources** are `wisprflow.meetings` (events: `meeting`, private, free, 64 KB per page),
   `wisprflow.meetings.list` (snapshot: the `list` shape, private, free, 64 KB per answer) and `wisprflow.calendar`
   (snapshot: the `agenda` shape, calendar category, private, free, 64 KB per answer). The two meeting sources share the
-  `Meetings` service, a 5-minute suggested cadence and the `search_meetings` operation; the calendar source declares a
-  `bus` signal and the `list_upcoming_meetings` operation.
+  `Meetings` service, a 5-minute suggested cadence, the `search_meetings` operation and the `bus` signal, which is
+  how the eight writes announce a change; the calendar source declares the `list_upcoming_meetings` operation and no
+  signal, because it is read only.
 - **Eight writes, each a preview and a commit.** A preview is class `read` and plans the change; it writes nothing and
   calls Wispr Flow not at all. A commit is class `write` and takes only the `planId` its preview answered. Every commit
   runs one vendor tool from the plan it kept, once, and emits one `changed` nudge. A note append and a note edit act on

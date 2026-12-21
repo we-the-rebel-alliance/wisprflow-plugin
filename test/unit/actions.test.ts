@@ -266,6 +266,37 @@ test("a series rule removal reports stopped: false when the server had no rule, 
   assert.equal(output.stopped, false)
 })
 
+test("a series add never copies folder_id into rule_id, and takes id when the answer carries it beside the folder", async () => {
+  const { plan } = await preview(runtimeFor(), "plan_folder_add_series", { folder_id: "fol-01", meeting_id: "w-01", scope: "all" })
+  // A rule the answer names as `rule_id` is the rule, and the folder it filed into stays the folder.
+  const named = await commit(runtimeFor(fakeHost({ answers: { add_series_to_folder: { outcome: "added", rule_id: "rule-09", folder_id: "fol-77" } } })), "commit_folder_add_series", plan)
+  assert.equal(named.output["rule_id"], "rule-09")
+  assert.equal(named.output["folder_id"], "fol-77")
+  // A fresh id under `id` beside `folder_id` is the rule: the folder's own id never names it.
+  const fresh = await commit(runtimeFor(fakeHost({ answers: { add_series_to_folder: { outcome: "added", id: "rule-10", folder_id: "fol-77" } } })), "commit_folder_add_series", plan)
+  assert.equal(fresh.output["rule_id"], "rule-10")
+  assert.equal(fresh.output["folder_id"], "fol-77")
+  // With no rule id at all, the answer carries none: the folder's id is not a rule, and inventing one would name it.
+  const silent = await commit(runtimeFor(fakeHost({ answers: { add_series_to_folder: { outcome: "added" } } })), "commit_folder_add_series", plan)
+  assert.equal(silent.output["rule_id"], undefined, "a folder id is never the rule")
+  assert.equal(silent.output["folder_id"], "fol-01")
+  // The fake's own series answer names its rule, so a commit that mistook the folder for the rule fails the suite.
+  const judged = await commit(runtimeFor(), "commit_folder_add_series", plan)
+  assert.equal(judged.output["rule_id"], "rule-01")
+  assert.equal(judged.output["folder_id"], "fol-01")
+})
+
+test("an unchecked count below zero is left out, so it never breaks the commit's own schema", async () => {
+  const { plan } = await preview(runtimeFor(), "plan_folder_remove_series", { rule_id: "rule-01", past_meetings: "keep" })
+  const { output } = await commit(runtimeFor(fakeHost({ answers: { stop_adding_series_to_folder: { stopped: true, unchecked_count: -1 } } })), "commit_folder_remove_series", plan)
+  assert.equal(output["unchecked_count"], undefined, "a negative count is refused rather than written")
+  const declared = manifest.actions.find((entry) => entry.id === "wisprflow.folder-remove-series")
+  assert.ok(declared !== undefined)
+  const checked = inlineOutputSchema(declared.output)
+  assert.equal(checked.problem, undefined)
+  assert.equal(checked.check?.(output).ok, true, "the answer still fits the action's schema")
+})
+
 test("a series removal defaults to keeping the meetings already filed, and remove_all only when asked", async () => {
   const runtime = runtimeFor()
   const kept = await preview(runtime, "plan_folder_remove_series", { rule_id: "rule-01" })

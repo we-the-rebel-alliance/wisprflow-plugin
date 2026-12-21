@@ -64,6 +64,15 @@ const WRITES = [
 ] as const
 
 /**
+ * The two series tools' own answers: Wispr Flow names the rule it made or stopped as `rule_id` beside the `folder_id`
+ * it filed into, so the fake does the same and a commit that mistook one for the other would show it.
+ */
+const SERIES_ANSWERS: Readonly<Record<string, Record<string, unknown>>> = {
+  add_series_to_folder: { outcome: "added", rule_id: "rule-01", added_count: 3 },
+  stop_adding_series_to_folder: { stopped: true, rule_id: "rule-01", removed_count: 0, unchecked_count: 0 },
+}
+
+/**
  * A host with one MCP server per alias, a sign-in per signed-in alias, and every vendor tool this plugin calls: the two
  * reads it runs itself and the ten it runs for a preview or a commit.
  */
@@ -109,11 +118,13 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
             const failure = options.writeFail?.[alias]
             if (failure !== undefined) throw new Error(failure)
             const answer = options.answers?.[tool] ?? {
-              outcome: "ok",
+              ...(SERIES_ANSWERS[tool] ?? { outcome: "ok" }),
               ...(typeof value["folder_id"] === "string" ? { folder_id: value["folder_id"] } : {}),
               ...(typeof value["meeting_id"] === "string" ? { meeting_id: value["meeting_id"] } : {}),
             }
-            return { output: { ...answer, __tool: tool, ...value } }
+            // The request is echoed as the tool's own record of what it was called with, and a stated answer wins over
+            // it: a test that names a different folder id or rule id proves the commit read the answer, not the echo.
+            return { output: { __tool: tool, ...value, ...answer } }
           },
         }))
     })
