@@ -143,10 +143,12 @@ describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
     const context = probes.get(work)
     assert.ok(context, "the probe plugin's context")
     const tools = (await context.tool.list()).map((tool) => tool.id).filter((id) => id.startsWith("wisprflow_"))
+    // Every declared method is an agent tool: the five reads, the eight plans and the eight commits.
+    const declared = Object.keys(manifest.methods).filter((name) => !name.startsWith("mcp:"))
     assert.deepEqual(
       tools.sort(),
-      ["wisprflow_accounts_list", "wisprflow_events_list", "wisprflow_probe", "wisprflow_status"],
-      "the four methods are agent tools",
+      declared.map((name) => `wisprflow_${name}`).sort(),
+      "every method the manifest declares is an agent tool",
     )
 
     // Every built-in agent that holds the generated rules.
@@ -159,7 +161,10 @@ describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
       ["build", "compaction", "explore", "general", "plan", "summary", "title"],
     )
     const generated = rulesFor(manifest, "all", ["default"])
-    assert.equal(generated.length, 20, "four methods and sixteen pass-through MCP tools")
+    // One generated rule per method: the five reads, the eight plans, the eight commits and the 26 pass-through tools.
+    const rules = Object.keys(manifest.methods).length
+    assert.equal(rules, 47)
+    assert.equal(generated.length, rules, "every method has one generated access rule")
     for (const agent of guarded) {
       for (const rule of generated) assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
       // The two contact reads ask at every level: an ask effect narrows a read, and no level turns it into a deny.

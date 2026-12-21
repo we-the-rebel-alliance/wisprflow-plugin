@@ -9,6 +9,7 @@
 import { accountName, redactReason, type AccountSignal } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { probeResult, SourceError, type EventsListResult, type EventsOwner, type ProbeResult } from "@we-the-rebel-alliance/plugin-contract/events"
 import { listEvents, meetingsList, resultData, SOURCE, type MeetingsList, type Search } from "./meetings.ts"
+import { upcomingMeetings, type AgendaSnapshot } from "./calendar.ts"
 
 /** Wispr Flow's MCP server, exactly this string: with a trailing slash its sign-in does not start. */
 export const MCP_URL = "https://api.wisprflow.ai/connect/mcp"
@@ -71,6 +72,10 @@ export interface Provider {
   page(input: { readonly account: string; readonly input: unknown; readonly now: number; readonly call: CallContext }): Promise<EventsListResult>
   /** One account's meetings as the registry's `list` snapshot. */
   list(input: { readonly account: string; readonly input: Record<string, unknown>; readonly now: number; readonly call: CallContext }): Promise<MeetingsList>
+  /** One account's upcoming meetings as the registry's `agenda` snapshot. */
+  calendar(input: { readonly account: string; readonly now: number; readonly call: CallContext }): Promise<AgendaSnapshot>
+  /** Run one of Wispr Flow's own tools for an account, as the calling session's agent. */
+  call(input: { readonly account: string; readonly tool: string; readonly request: Record<string, unknown>; readonly call: CallContext }): Promise<unknown>
   /** The signed-in owner of one account, and no content. */
   probe(input: { readonly account: string }): Promise<ProbeResult>
   /** The owner every page and probe names. */
@@ -135,22 +140,22 @@ async function ownerFor(host: Host, name: string): Promise<EventsOwner> {
   return { id: `wisprflow:credential:${encodeURIComponent(connection.id)}`, label: labelOf(connection.label), verified: false }
 }
 
-/** The one vendor tool this plugin reads through, and the account it runs as. */
-function searcherFor(host: Host, name: string, call: CallContext): Search {
-  let tool: ToolInfo | undefined
+/** One vendor tool this plugin reads or writes through, and the account it runs as. */
+function toolFor(host: Host, name: string, call: CallContext, tool: string): Search {
+  let found: ToolInfo | undefined
   return async (input) => {
     call.signal.throwIfAborted()
-    await serverFor(host, name, "Call again with the same cursor; if it keeps failing, read the plugin's status.")
-    tool ??= (await host.tools()).find((entry) => entry.id === `${name}_search_meetings`)
-    if (tool === undefined) {
+    await serverFor(host, name, "Call again; if it keeps failing, read the plugin's status.")
+    found ??= (await host.tools()).find((entry) => entry.id === `${name}_${tool}`)
+    if (found === undefined) {
       throw new SourceError({
         code: "UNAVAILABLE",
-        what: `the ${name} MCP server lists no search_meetings`,
+        what: `the ${name} MCP server lists no ${tool}`,
         next: "A policy or an account setting may turn the server's tools off; check the plugin's status.",
       })
     }
     try {
-      const result = await tool.execute(input, {
+      const result = await found.execute(input, {
         sessionID: call.sessionID,
         agent: call.agent,
         messageID: call.messageID,
@@ -164,12 +169,15 @@ function searcherFor(host: Host, name: string, call: CallContext): Search {
       const line = redactReason(reasonOf(error).split(/\r?\n/, 1)[0] ?? "no reason given")
       throw new SourceError({
         code: "UNAVAILABLE",
-        what: `search_meetings failed: ${line}`,
-        next: "Call again with the same cursor; if it keeps failing, read the plugin's status.",
+        what: `${tool} failed: ${line}`,
+        next: "Call again; if it keeps failing, read the plugin's status.",
       })
     }
   }
 }
+
+/** The one vendor tool `events_list` reads through, and the account it runs as. */
+const searcherFor = (host: Host, name: string, call: CallContext): Search => toolFor(host, name, call, "search_meetings")
 
 /**
  * The provider for `plugin`, whose id binds every cursor, and `packageName`, which every page names. `host` is the
@@ -196,6 +204,14 @@ export function createProvider(options: { readonly plugin: string; readonly pack
       const owner = await ownerFor(options.host, nameOf(account))
       knownOwners.set(account, owner)
       return meetingsList(searcherFor(options.host, nameOf(account), call), account, input, now)
+    },
+
+    async calendar({ account, now, call }) {
+      return upcomingMeetings(toolFor(options.host, nameOf(account), call, "list_upcoming_meetings"), account, now)
+    },
+
+    async call({ account, tool, request, call: context }) {
+      return toolFor(options.host, nameOf(account), context, tool)(request)
     },
 
     async probe({ account }) {

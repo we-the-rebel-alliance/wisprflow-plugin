@@ -72,7 +72,7 @@ cursor carries short tags of what it already accounted for there.
 
 The plugin keeps no content cache and no credential. The consumer owns the cursor and stores it; the plugin binds the
 cursor to the account and refuses one that another account presents. `status` reads the host and the accounts on demand
-and never calls the provider for content. The plugin declares no bus event, because it writes nothing and receives no
+and never calls the provider for content. The plugin declares one bus event, `changed`, because its eight writes are
 push.
 
 ## Bundle

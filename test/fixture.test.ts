@@ -1,5 +1,5 @@
-// The recording and the handlers agree: every recorded page, snapshot, probe, refusal and status is what the plugin
-// answers today, so the fixture cannot drift from the code the conformance kit runs.
+// The recording and the handlers agree: every recorded page, snapshot, probe, refusal, action, grant, RPC input and
+// status is what the plugin answers today, so the fixture cannot drift from the code the conformance kit runs.
 import "./support/data-home.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -9,7 +9,8 @@ import { redactText, redactValue } from "@we-the-rebel-alliance/plugin-contract/
 import { findSource } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { acceptAnswer } from "@we-the-rebel-alliance/plugin-contract/read"
 import { manifest, packageName } from "../src/manifest.ts"
-import { run, runtimeFor } from "./support/handlers.ts"
+import { handlersFor } from "../src/handlers/index.ts"
+import { callFor, run, runtimeFor } from "./support/handlers.ts"
 
 interface RecordedCase {
   readonly name: string
@@ -32,6 +33,9 @@ interface Recorded {
     }
   >
   readonly events: { readonly emitted: readonly string[]; readonly status: unknown }
+  readonly actions: readonly { readonly id: string; readonly preview: { readonly answer: Readonly<Record<string, unknown>> }; readonly commit: { readonly answer: Readonly<Record<string, unknown>> } }[]
+  readonly grants: { readonly publicKey: string; readonly cases: readonly { readonly name: string; readonly expect: { readonly ok: boolean; readonly code?: string } }[] }
+  readonly rpc: { readonly inputs: Readonly<Record<string, Readonly<Record<string, unknown>>>> }
 }
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/conformance.json", import.meta.url), "utf8")) as Recorded
@@ -39,9 +43,12 @@ const runtime = runtimeFor()
 const eventsSource = findSource(manifest, "wisprflow.meetings")
 const listSource = findSource(manifest, "wisprflow.meetings.list")
 if (eventsSource === undefined || listSource === undefined) throw new Error("the manifest declares no meetings sources")
+const calendarSource = findSource(manifest, "wisprflow.calendar")
 const recordedEvents = fixture.sources["wisprflow.meetings"]
 const recordedList = fixture.sources["wisprflow.meetings.list"]
-if (recordedEvents === undefined || recordedList === undefined) throw new Error("the fixture records no meetings sources")
+const recordedCalendar = fixture.sources["wisprflow.calendar"]
+if (calendarSource === undefined) throw new Error("the manifest declares no calendar source")
+if (recordedEvents === undefined || recordedList === undefined || recordedCalendar === undefined) throw new Error("the fixture records no three sources")
 
 /** The fixture is redacted; name-based actor ids are placeholders and event hashes were recomputed. */
 function redactNameIDs(value: unknown): void {
@@ -126,6 +133,67 @@ test("the recorded status is what the status handler answers today", async () =>
   assert.deepEqual(redactValue(await run(runtime, "status", {}), ["events", "status"]), fixture.events.status)
 })
 
-test("the fixture declares no bus event for a plugin that emits none", () => {
-  assert.deepEqual(fixture.events.emitted, [])
+test("the recorded calendar snapshot is what the calendar handler answers today", async () => {
+  for (const item of recordedCalendar.cases ?? []) {
+    const { account, input } = withoutAccount(item.input)
+    if (item.refuses !== undefined) {
+      await assert.rejects(
+        () => run(runtime, "calendar_agenda", input, account),
+        (error: unknown) => error instanceof SourceError && redactText(error.message) === item.refuses,
+        item.name,
+      )
+      continue
+    }
+    assert.deepEqual(redactValue(await run(runtime, "calendar_agenda", input, account)), item.answer, item.name)
+  }
+  const snapshot = recordedCalendar.snapshot
+  if (snapshot === undefined) throw new Error("the fixture records no calendar snapshot")
+  const { account, input } = withoutAccount(snapshot.input)
+  const answer = await run(runtime, "calendar_agenda", input, account)
+  assert.deepEqual(redactValue(answer), snapshot.answer)
+  const accepted = acceptAnswer(calendarSource, account, answer)
+  if (!accepted.ok) throw new Error(accepted.failure.message)
+  assert.equal(accepted.kind, "snapshot")
+})
+
+test("every recorded action's preview and commit is what the handlers answer today", async () => {
+  assert.deepEqual(fixture.actions.map((action) => action.id), manifest.actions.map((action) => action.id))
+  const runtimeForActions = runtimeFor()
+  const events: { readonly event: string; readonly data: Readonly<Record<string, unknown>> }[] = []
+  for (const record of fixture.actions) {
+    const declared = manifest.actions.find((action) => action.id === record.id)
+    assert.ok(declared !== undefined, `${record.id} is declared`)
+    const plan = handlersFor(runtimeForActions)[declared.preview]
+    const commit = handlersFor(runtimeForActions)[declared.commit]
+    assert.ok(plan !== undefined && commit !== undefined)
+    const input = fixture.rpc.inputs[declared.preview]
+    assert.ok(input !== undefined, `${record.id} records an input`)
+    const call = {
+      ...callFor("work"),
+      bus: { name: "wisprflow", emit: async (event: string, data: Readonly<Record<string, unknown>>) => void events.push({ event, data }) },
+    } as unknown as ReturnType<typeof callFor>
+    const preview = (await plan.run(input, call)) as Record<string, unknown>
+    assert.deepEqual(redactValue({ output: preview["output"], changes: preview["changes"], trust: preview["trust"] }), record.preview.answer, record.id)
+    const committed = (await commit.run({ planId: "plan_recorded" }, { ...call, plan: preview } as unknown as typeof call)) as Record<string, unknown>
+    assert.deepEqual(redactValue({ output: committed["output"], trust: committed["trust"] }), record.commit.answer, record.id)
+  }
+  // A preview and a commit both nudge nothing; only each commit's one nudge reaches the bus.
+  assert.equal(events.length, fixture.actions.length)
+  assert.deepEqual([...new Set(events.map((event) => event.event))], ["changed"])
+})
+
+test("the recorded grants carry the five cases #40 names, and the key that verifies them", () => {
+  assert.match(fixture.grants.publicKey, /^-----BEGIN PUBLIC KEY-----/)
+  assert.doesNotMatch(fixture.grants.publicKey, /PRIVATE KEY/, "the fixture never carries a private key")
+  assert.deepEqual(fixture.grants.cases.map((item) => item.name), ["valid", "wrong audience", "replayed", "expired", "digest mismatch"])
+  assert.ok(fixture.grants.cases.some((item) => item.expect.ok === true), "one case verifies")
+  assert.deepEqual(
+    fixture.grants.cases.flatMap((item) => (item.expect.code === undefined ? [] : [item.expect.code])).sort(),
+    ["GRANT_AUDIENCE_MISMATCH", "GRANT_DIGEST_MISMATCH", "GRANT_EXPIRED", "GRANT_REPLAYED"],
+  )
+})
+
+test("the fixture records the one bus event the plugin emits", () => {
+  assert.deepEqual(fixture.events.emitted, ["changed"])
+  assert.deepEqual(Object.keys(manifest.events), ["changed"])
 })

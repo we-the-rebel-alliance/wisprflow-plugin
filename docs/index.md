@@ -3,7 +3,7 @@
 **Wispr Flow's Notetaker meetings as events, and its own MCP tools per account.**
 
 Wispr Flow for OpenCode is for people and teams whose meetings Wispr Flow's Notetaker records. It reads the signed-in
-person's meetings as contract events for automations, reports who is signed in, and passes Wispr Flow's 16 MCP tools
+person's meetings as contract events for automations, reports who is signed in, and passes Wispr Flow's 26 MCP tools
 through to the agent: transcripts, summaries, Scratchpad notes, folders, calendar events and contact details. Each
 account alias is its own Wispr Flow MCP server, so two accounts never share an OAuth session, a permission rule or a
 cursor.
@@ -21,9 +21,10 @@ cursor.
 
 ## What it declares
 
-The plugin has three methods of its own (`status`, `events_list` and `probe`), 16 pass-through `mcp:<tool>` rows and
-two sources, `wisprflow.meetings` and `wisprflow.meetings.list`. It offers no actions and no bus event. The complete
-declaration is in [Capabilities](capabilities.md); the error codes are in [Errors](reference/errors.md).
+The plugin has its own reads (`status`, `accounts_list`, `probe`, `events_list` and `calendar_agenda`), its eight
+preview and commit pairs, 26 pass-through `mcp:<tool>` rows, eight actions and three sources: `wisprflow.meetings`,
+`wisprflow.meetings.list` and `wisprflow.calendar`. It emits one bus event, `changed`. The complete declaration is in
+[Capabilities](capabilities.md); the error codes are in [Errors](reference/errors.md).
 
 ## How a read works
 

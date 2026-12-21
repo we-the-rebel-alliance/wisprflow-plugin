@@ -1,5 +1,29 @@
 # Changelog
 
+**Pending changes**
+
+- **The calendar agenda.** A `wisprflow.calendar` snapshot source and its `calendar_agenda` read: the next 24 hours of
+  upcoming meetings on one account's calendar, as the contract's `agenda` output, soonest first, at most 50 items and
+  64 KB per answer. It reads `list_upcoming_meetings`, and refuses an event whose title, place, calendar or link holds
+  a secret.
+- **Eight typed writes.** `wisprflow.notes-append`, `wisprflow.notes-edit`, `wisprflow.folder-create`,
+  `wisprflow.folder-rename`, `wisprflow.folder-add-meeting`, `wisprflow.folder-remove-meeting`,
+  `wisprflow.folder-add-series` and `wisprflow.folder-remove-series`. Each is a preview (`plan_*`, class `read`, which
+  writes nothing and calls Wispr Flow not at all) and a commit (`commit_*`, class `write`, which runs one vendor tool
+  from the plan its preview kept, once). The four folder writes that file or unfile a meeting or a series are
+  `reversible`.
+- **One bus event.** `events.changed` is declared, and each of the eight commits emits one `changed` nudge after its
+  write.
+- **Ten more pass-through tools.** `add_to_meeting_notes`, `edit_meeting_notes`, `create_folder`, `rename_folder`,
+  `add_meeting_to_folder`, `remove_meeting_from_folder`, `add_series_to_folder`, `stop_adding_series_to_folder`,
+  `get_meeting_attachments` and `list_series_rules` are now declared, so every one of the vendor's 26 live tools is in
+  the manifest. The eight writes are class `write`; `remove_meeting_from_folder` is class `delete`, because the
+  contract refuses any class but `delete` for a `remove_*` method. The read-only pair `get_meeting_attachments` and
+  `list_series_rules` are class `read`.
+- **The live capture and the fixture.** `test/fixtures/live-tools.json` records all 26 tools, and
+  `fixtures/conformance.json` records the calendar snapshot, one preview and one commit per action, the five grant cases
+  and an RPC input for every plan, so the host gate proves each confirm-then-commit path.
+
 ## 0.0.13 (2026-12-20)
 
 - Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.

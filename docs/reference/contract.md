@@ -9,12 +9,14 @@ asks every repository to state the same five lines; this page is the full versio
 
 People and teams whose meetings Wispr Flow's Notetaker records, and the apps and automations that read those
 meetings. It reads Notetaker meetings oldest first, with a cursor bound to the account, so a restart continues where it
-stopped and another account's cursor is refused. It passes Wispr Flow's 16 MCP tools through for transcripts,
+stopped and another account's cursor is refused. It passes Wispr Flow's 26 MCP tools through for transcripts,
 summaries, Scratchpad notes, folders, calendar events and contact details, and reports every alias as `ready`,
 `needs_sign_in` or `error`.
 
 Each alias is its own MCP server, OAuth session, permission rule and cursor, so two or more Wispr Flow accounts never
-share one. The plugin stores no credential and no meeting, and it has no write.
+share one. The plugin stores no credential and no meeting. It reads three sources and writes through eight
+preview-then-commit actions: a plan previews one change and writes nothing, and the commit runs one vendor tool from
+the plan it kept, once.
 
 ## Not for
 
@@ -25,8 +27,8 @@ and the fence. [OpenCode](https://github.com/anomalyco/opencode) hosts and loads
 transport, permission prompts and limits. Each other provider's plugin holds its own integration with its vendor's API
 or MCP server.
 
-It is not a Wispr Flow client library, CLI or MCP server for other software to import or call. This repository is
-Wispr Flow's reads for an OpenCode session alone.
+It is not a Wispr Flow client library, CLI or MCP server for other software to import or call. This repository is one
+OpenCode plugin for Wispr Flow: three sources to read and eight preview-then-commit actions to write.
 
 ## Publishes
 
@@ -44,8 +46,8 @@ creates the GitHub Release. The Release carries three files:
 A consumer pins the tag, `github:we-the-rebel-alliance/wisprflow-plugin#v<version>`, and installs it with
 `opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at
 `capabilities.version` 1 on plugin-contract v0, under the RPC id `wisprflow` and the tool namespace `wisprflow`, with
-the two sources `wisprflow.meetings` and `wisprflow.meetings.list`. It declares no action and no bus event. Nothing is
-published to npm; the docs site is published separately to GitHub Pages from `master`, not as a release artefact.
+three sources (`wisprflow.meetings`, `wisprflow.meetings.list` and `wisprflow.calendar`), eight preview-then-commit
+actions and one bus event, `changed`. Nothing is published to npm; the docs site is published separately to GitHub Pages from `master`, not as a release artefact.
 
 ## Consumes
 

@@ -39,9 +39,16 @@ complete list. This page says what to do about each one.
 
 ## Writes
 
-The plugin has no write, so `PLAN_INVALID`, `PLAN_USED` and `GRANT_INVALID` do not arise today. A future write follows
-the contract: a planning read and a separate commit, an `actions` entry, and either an OpenCode permission ask or a
-host-signed action grant.
+The eight writes are each a preview and a commit, so these three codes arise around them.
+
+| Code | What to do |
+|---|---|
+| `PLAN_INVALID` | The plan the commit was handed is not the one its preview answered: another method's, one with no request, or none at all. Preview the change again and commit the `planId` the preview answers. A commit takes only that `planId`; the request is read back from the plan, so a direct call cannot forge one. |
+| `PLAN_USED` | The `planId` was already committed, or is being committed by another call right now. A plan commits once; preview the change again for a new one. |
+| `GRANT_INVALID` | The host-signed grant an app presented names another action, another account, another manifest, an input other than this `planId`, or it has expired or been spent. Ask the host to issue a fresh grant for this action and input, or use a permission ask in a session. A person's own OpenCode session is asked through its permission rule instead, and never reaches this code. |
+
+A preview is class `read` and writes nothing, so it never earns a write code. Only the commit that runs the vendor tool
+does.
 
 ## A malformed skill file
 
