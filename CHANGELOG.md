@@ -1,6 +1,10 @@
 # Changelog
 
-**Pending changes**
+## 0.0.14 (2026-12-21)
+
+Wave 4 of the plugin, from pull request #66. No account, contract pin or host change: this release adds the calendar
+agenda, the eight typed writes with their preview plans, one bus event, and the ten pass-through tools the manifest
+still lacked.
 
 - **The calendar agenda.** A `wisprflow.calendar` snapshot source and its `calendar_agenda` read: the next 24 hours of
   upcoming meetings on one account's calendar, as the contract's `agenda` output, soonest first, at most 50 items and
