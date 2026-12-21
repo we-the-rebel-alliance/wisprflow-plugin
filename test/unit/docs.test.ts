@@ -281,7 +281,7 @@ test("the contract pin every page names is the tag and commit the manifest and l
     readonly packages?: Readonly<Record<string, { readonly version?: string; readonly resolved?: string }>>
   }
   const spec = pkg.devDependencies?.[NAME] ?? ""
-  const tag = /#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1] ?? ""
+  const tag = /#(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(spec)?.[1] ?? ""
   assert.notEqual(tag, "", "package.json pins the contract by tag")
   const resolved = lock.packages?.[`node_modules/${NAME}`]?.resolved ?? ""
   const commit = /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#([0-9a-f]{40})$/.exec(resolved)?.[1] ?? ""

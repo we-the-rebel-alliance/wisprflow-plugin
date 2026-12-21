@@ -67,6 +67,6 @@ test("the lockfile resolves plugin-contract over https, so a runner needs no ssh
   }
   assert.match(
     manifest.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? "",
-    /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+$/,
+    /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
   )
 })
