@@ -1,5 +1,9 @@
 # Changelog
 
+- Unreleased: `plugin-contract` moves to the prerelease tag `v0.0.0-beta`, commit
+  `06404083bb6a9f201e05c95410afefcbee0ca570`, over `git+https://`. The two pin assertions now accept a prerelease
+  suffix, so the tag the manifest names and the commit the lockfile resolves stay checked.
+
 ## 0.0.14 (2026-12-21)
 
 Wave 4 of the plugin, from pull request #66. No account, contract pin or host change: this release adds the calendar
