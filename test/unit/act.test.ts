@@ -36,6 +36,7 @@ interface TestAgent {
 function fakeContext() {
   const agents: TestAgent[] = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
   const sessions = new Map<string, { agent: string; permissions: readonly PermissionRule[] }>()
+  const emitted: Array<{ readonly event: string; readonly data: unknown }> = []
   let nextSession = 0
   let handlers: Readonly<Record<string, RpcHandler>> | undefined
 
@@ -86,7 +87,11 @@ function fakeContext() {
       async register(_definition: unknown, registered: Readonly<Record<string, RpcHandler>>) {
         handlers = registered
         return {
-          events: { emit: async () => {} },
+          events: {
+            emit: async (event: string, data: unknown) => {
+              emitted.push({ event, data })
+            },
+          },
           dispose: async () => {
             handlers = undefined
           },
@@ -124,7 +129,7 @@ function fakeContext() {
     },
   }
 
-  return { context, host }
+  return { context, host, emitted }
 }
 
 /** A trusted host registration with a durable execution journal; the tests keep their own signed grant wiring. */
@@ -380,6 +385,112 @@ test("act runs an unhosted commit through ctx.permission.assert, and writes noth
     assert.equal(bad.ok, false, "a bad host-supplied grant still fails closed")
     if (!bad.ok) assert.equal(bad.failure.code, "GRANT_INVALID")
     assert.equal(fake.calls.length, afterCommit, "a bad grant wrote nothing")
+  } finally {
+    await registration.dispose()
+    trusted.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("commit_notes_edit declined by the person writes nothing and emits no changed event", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wisprflow-act-"))
+  const fake = fakeHost()
+  const runtime = runtimeFor(fake)
+  const { context, host, emitted } = fakeContext()
+  const { publicKey } = generateKeyPairSync("ed25519")
+  const installed = { package: packageName, version, directory: root, manifest, hash: manifestHash(manifest) }
+  const trusted = trustedRegistration(root)
+  const registration = await trusted.registration.register(context, manifest, handlersFor(runtime), {
+    grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => NOW, store: { async consume() { return true } } },
+  })
+  const permission = context.permission as unknown as { assert: (request: Record<string, unknown>) => Promise<void> }
+  const action = "wisprflow.notes-edit"
+  const actGrant: ActGrant = { consumer: CONSUMER, action, account: "work", manifestHash: installed.hash }
+  try {
+    const preview = await act(host, {
+      installed,
+      action,
+      grant: actGrant,
+      consumer: CONSUMER,
+      phase: "preview",
+      input: { meeting_id: "w-01", old_text: "example-old", new_text: "example-new" },
+    })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const asks: string[] = []
+    permission.assert = async (request) => {
+      const name = String(request["action"])
+      asks.push(name)
+      if (name === "wisprflow.commit_notes_edit") throw new Error("PermissionRejected: person declined")
+    }
+    const denied = await act(host, { installed, action, grant: actGrant, consumer: CONSUMER, phase: "commit", planId: preview.preview.planId })
+    assert.equal(denied.ok, false, "a declined notes edit is refused")
+    if (!denied.ok) assert.equal(denied.failure.code, "PERMISSION_DENIED")
+    assert.ok(asks.includes("wisprflow.commit_notes_edit"), "commit_notes_edit asked before refusing")
+    assert.equal(fake.calls.filter((call) => call.tool === "edit_meeting_notes").length, 0, "declining writes nothing")
+    assert.equal(emitted.filter((entry) => entry.event === "changed").length, 0, "declining emits no changed event")
+  } finally {
+    await registration.dispose()
+    trusted.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("commit_notes_append with an unknown outcome is not sent a second time", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wisprflow-act-"))
+  const fake = fakeHost({ writeFailAfter: { work: "the connection dropped after the request was sent" } })
+  const runtime = runtimeFor(fake)
+  const { context, host, emitted } = fakeContext()
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+  let number = 0
+  const installed = { package: packageName, version, directory: root, manifest, hash: manifestHash(manifest) }
+  const trusted = trustedRegistration(root)
+  const registration = await trusted.registration.register(context, manifest, handlersFor(runtime), {
+    grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => NOW, store: { async consume() { return true } } },
+  })
+  const action = "wisprflow.notes-append"
+  const actGrant: ActGrant = { consumer: CONSUMER, action, account: "work", manifestHash: installed.hash }
+  const sign = (planId: string): string =>
+    signGrant({
+      key: privateKey,
+      kid: "host_test",
+      audience: packageName,
+      consumer: CONSUMER,
+      capability: "wisprflow.commit_notes_append",
+      account: "work",
+      act: action,
+      manifest: installed.hash,
+      input: { planId },
+      iat: NOW,
+      exp: NOW + 60,
+      jti: `grant_append_${++number}`,
+      cfm: true,
+    })
+  try {
+    const preview = await act(host, {
+      installed,
+      action,
+      grant: actGrant,
+      consumer: CONSUMER,
+      phase: "preview",
+      input: { meeting_id: "w-01", text: "example-append-note" },
+    })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const planId = preview.preview.planId
+    const first = await act(host, { installed, action, grant: actGrant, consumer: CONSUMER, phase: "commit", planId, grantToken: sign(planId) })
+    assert.equal(first.ok, false, "an unknown append outcome is not success")
+    if (!first.ok) {
+      assert.equal(first.failure.code, "UNAVAILABLE")
+      assert.match(first.failure.next, /Do not retry automatically/)
+    }
+    assert.equal(fake.calls.filter((call) => call.tool === "add_to_meeting_notes").length, 1, "the first attempt ran once")
+    assert.equal(emitted.filter((entry) => entry.event === "changed").length, 0, "no changed event on unknown outcome")
+
+    const second = await act(host, { installed, action, grant: actGrant, consumer: CONSUMER, phase: "commit", planId, grantToken: sign(planId) })
+    assert.equal(second.ok, false, "a second commit for the spent plan is refused")
+    if (!second.ok) assert.equal(second.failure.code, "PLAN_USED")
+    assert.equal(fake.calls.filter((call) => call.tool === "add_to_meeting_notes").length, 1, "no second append reached the provider")
   } finally {
     await registration.dispose()
     trusted.close()
