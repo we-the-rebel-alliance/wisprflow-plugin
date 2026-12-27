@@ -11,6 +11,7 @@ import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { writeFacts } from "../provider/changes.ts"
 import { announceChanged, checkBudget, commitAnswer, oneLine, plannedRequest, planAnswer, UNTRUSTED } from "./actions.ts"
+import { identityCapture, recheckBinding } from "./folder-target.ts"
 import { extraFields, invalidRequest, meetingReference, prose } from "./write-shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
@@ -44,6 +45,8 @@ const OUTPUT = {
     meeting_id: { title: "Meeting", type: "string" },
     replaced: { title: "Characters replaced", type: "integer", minimum: 1, maximum: TEXT_MAX },
     written: { title: "Characters written", type: "integer", minimum: 0, maximum: TEXT_MAX },
+    old_text: { title: "Old text", type: "string", minLength: 1, maxLength: TEXT_MAX },
+    new_text: { title: "New text", type: "string", maxLength: TEXT_MAX },
     outcome: { title: "Outcome", type: "string" },
     trust: { type: "string", enum: [UNTRUSTED] },
   },
@@ -57,9 +60,10 @@ const PLAN_ANSWER = {
     method: { type: "string", const: "commit_notes_edit" },
     account: { type: "string" },
     output: OUTPUT,
-    changes: { type: "array", maxItems: 3, items: { type: "string", minLength: 1, maxLength: 500 } },
+    changes: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 500 } },
     trust: { type: "string", const: UNTRUSTED },
     request: INPUT,
+    recheck: { type: "object", additionalProperties: true },
   },
 } as const
 
@@ -87,25 +91,43 @@ function requestOf(call: MethodCall): NotesEditRequest {
 }
 
 /** `plan_notes_edit`: preview replacing one passage in one meeting's notes, without writing. */
-export function planNotesEditHandler(_runtime: HandlerRuntime): MethodHandler {
+export function planNotesEditHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Preview replacing one exact passage in one Wispr Flow meeting's notes, or deleting it with an empty replacement, only when the user asks. It writes nothing and answers the planId commit_notes_edit commits. Show the meeting, the old passage and the new one to the user first.",
+      "Preview replacing or deleting one exact passage in a Wispr Flow meeting's notes; inputs meeting_id, old_text of 1-16384 characters and new_text of 0-16384. Writes nothing and answers the planId commit_notes_edit commits. Use only when asked; not Granola, Plaud or GWS Calendar.",
     input: INPUT as JsonSchema,
     output: PLAN_ANSWER as JsonSchema,
     async run(input, call) {
       const request = parseRequest(input)
       checkBudget(request as unknown as Record<string, unknown>)
-      const change =
-        request.newText === ""
-          ? `Delete ${request.oldText.length} characters from the notes of the meeting ${request.meetingID}.`
-          : `Replace ${request.oldText.length} characters with ${request.newText.length} in the notes of the meeting ${request.meetingID}.`
+      const recheck = await identityCapture(runtime, call)
+      const deleting = request.newText === ""
+      const lead = deleting
+        ? `Delete ${request.oldText.length} characters from the notes of the meeting ${request.meetingID}.`
+        : `Replace ${request.oldText.length} characters with ${request.newText.length} in the notes of the meeting ${request.meetingID}.`
       return planAnswer(
         "commit_notes_edit",
         call.account,
-        { account: call.account, meeting_id: request.meetingID, replaced: request.oldText.length, written: request.newText.length, trust: UNTRUSTED },
+        {
+          account: call.account,
+          meeting_id: request.meetingID,
+          replaced: request.oldText.length,
+          written: request.newText.length,
+          old_text: request.oldText,
+          new_text: request.newText,
+          trust: UNTRUSTED,
+        },
         { meeting_id: request.meetingID, old_text: request.oldText, new_text: request.newText },
-        [change, "The old passage appears only once in the notes, and a simultaneous edit in the app keeps the last save."],
+        [
+          lead,
+          `The exact old text: "${oneLine(request.oldText, 180)}" (also in output.old_text).`,
+          deleting
+            ? "The exact replacement is empty, so the old passage is deleted (also in output.new_text)."
+            : `The exact new text: "${oneLine(request.newText, 180)}" (also in output.new_text).`,
+          "The old passage is expected to appear only once in the notes; a simultaneous edit in the app keeps the last save.",
+          "This change is local to the account and has no undo action in this plugin.",
+        ],
+        recheck,
       )
     },
   }
@@ -115,13 +137,15 @@ export function planNotesEditHandler(_runtime: HandlerRuntime): MethodHandler {
 export function commitNotesEditHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Commit a plan_notes_edit: replace the same passage in the same meeting's notes, as the account its plan was made for. It takes only the planId plan_notes_edit answered.",
+      "Commit a plan_notes_edit: replace the planned passage in the same Wispr Flow meeting's notes and account; input planId only. Runs edit_meeting_notes once. Wispr Flow only, not Granola, Plaud or GWS Calendar.",
     input: COMMIT_INPUT as JsonSchema,
     output: COMMIT_ANSWER as JsonSchema,
     async run(_input, call) {
       const request = requestOf(call)
+      const verify = () => recheckBinding(runtime, call, "commit_notes_edit")
+      await verify()
       const facts = writeFacts(
-        await runtime.provider.call({ account: call.account, tool: "edit_meeting_notes", request: { meeting_id: request.meetingID, old_text: request.oldText, new_text: request.newText }, call }),
+        await runtime.provider.call({ account: call.account, tool: "edit_meeting_notes", request: { meeting_id: request.meetingID, old_text: request.oldText, new_text: request.newText }, call, verify }),
       )
       await announceChanged(call, "notes-edit")
       return commitAnswer(call.account, {

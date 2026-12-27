@@ -175,7 +175,7 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
   const plugin = workflow.jobs?.plugin
   assert.ok(plugin !== undefined, "the calling job is named plugin, never ci: a called workflow reports plugin / ci")
   assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${CI_REF}`)
-  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.6.4" })
+  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.6.7" })
   assert.equal(plugin["runs-on"], undefined, "a called workflow's runner comes from its with")
 
   const pack = workflow.jobs?.pack
@@ -302,12 +302,13 @@ test("the contract pin every page names is the tag and commit the manifest and l
 
 test("every install line pins the release the package names", () => {
   const { version } = JSON.parse(read("package.json")) as { readonly version: string }
+  const tag = `v${version}`
   assert.equal(headings(read("CHANGELOG.md"))[0]?.split(" ")[0], version, "the CHANGELOG's newest section is not the package's version")
   const pins = ["README.md", ...markdownPages("docs")].flatMap((file) =>
-    [...read(file).matchAll(/wisprflow-plugin#(v\d+\.\d+\.\d+)/g)].map((match) => ({ file, pin: match[1] ?? "" })),
+    [...read(file).matchAll(/wisprflow-plugin#(beta-v\d+\.\d+\.\d+|v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((match) => ({ file, pin: match[1] ?? "" })),
   )
   assert.ok(pins.length >= 4, "the README and the getting-started pages pin no release tag")
-  for (const { file, pin } of pins) assert.equal(pin, `v${version}`, `${file} pins ${pin}, not v${version}`)
+  for (const { file, pin } of pins) assert.equal(pin, tag, `${file} pins ${pin}, not ${tag}`)
 })
 
 test("every relative link in the README and docs resolves", () => {
@@ -319,19 +320,18 @@ test("every relative link in the README and docs resolves", () => {
   }
 })
 
-test("the docs name the tested OpenCode release, and no other, outside the supported range", () => {
+test("the docs name the exact supported OpenCode release 2.6.7, and no other", () => {
   const { tested, opencode: range } = (
     JSON.parse(read("package.json")) as {
       readonly capabilities: { readonly plugin: { readonly host: { readonly opencode: string; readonly tested: readonly string[] } } }
     }
   ).capabilities.plugin.host
-  assert.deepEqual([...tested], ["2.6.4"], "the manifest tests one OpenCode release")
-  assert.match(range, /^>=2\.5\.1 <2\.7\.0$/, "the supported range is stated in the manifest")
-  // The range legitimately names its floor's patch release; nothing else may name another one.
+  assert.deepEqual([...tested], [], "the manifest claims no stock binary verification before it is recorded")
+  assert.equal(range, "2.6.7", "the exact supported host is stated in the manifest")
   const stale: string[] = []
   for (const file of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "mkdocs.yml", ...markdownPages("docs")]) {
     for (const match of read(file).split(range).join("").matchAll(/\b2\.\d+\.\d+\b/g)) {
-      if (!tested.includes(match[0] ?? "")) stale.push(`${file}: ${match[0]}`)
+      if (match[0] !== range) stale.push(`${file}: ${match[0]}`)
     }
   }
   assert.deepEqual(stale, [])

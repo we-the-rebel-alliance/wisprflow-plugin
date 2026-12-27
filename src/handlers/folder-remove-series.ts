@@ -5,14 +5,15 @@
  * The preview writes nothing and calls Wispr Flow not at all. It checks the rule id, or the folder and one meeting in the
  * series, and what happens to the meetings already filed, and answers the rule a person will stop. The commit takes only
  * the `planId`, runs `stop_adding_series_to_folder` for the account its plan was made for, and tells every app the
- * meetings source changed. The meetings stay in the folder unless the person asks for them to go, so the default action
- * is reversible.
+ * meetings source changed. The meetings stay in the folder unless the person asks for them to go; the action is
+ * irreversible.
  */
 import { COMMIT_INPUT } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { writeFacts } from "../provider/changes.ts"
 import { announceChanged, checkBudget, commitAnswer, oneLine, plannedRequest, planAnswer, UNTRUSTED } from "./actions.ts"
+import { folderCapture, folderTarget, recheckFolder, recheckSeries, seriesCapture, seriesRule } from "./folder-target.ts"
 import { calendarReference, extraFields, folderReference, invalidRequest, meetingReference, oneOf, ruleReference } from "./write-shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
@@ -41,7 +42,7 @@ const INPUT = {
       type: "string",
       enum: PAST,
       default: "keep",
-      description: "keep leaves them in the folder. remove_added also takes out the user's meetings of the series filed since the rule was set. remove_all also takes out every meeting of the series the user ever added, ones filed by hand included.",
+      description: "keep leaves them in the folder. remove_added also takes out the user's meetings of the series filed since the rule was set; it needs the exact rule_id from list_series_rules. remove_all also takes out every meeting of the series the user ever added, ones filed by hand included.",
     },
   },
 } as const
@@ -53,12 +54,19 @@ const OUTPUT = {
   properties: {
     account: { title: "Account", type: "string" },
     rule_id: { title: "Series rule", type: "string" },
+    starts_from: { title: "Rule start", type: "string", minLength: 1, maxLength: 120 },
     folder_id: { title: "Folder", type: "string" },
+    folder_name: { title: "Folder name", type: "string", minLength: 1, maxLength: 200 },
+    audience: { title: "Audience", type: "string", minLength: 1, maxLength: 4000 },
+    scope: { title: "Scope", type: "string", enum: ["all", "from_this"] },
     stopped: { title: "Rule stopped", type: "boolean" },
     removed_count: { title: "Meetings removed", type: "integer", minimum: 0 },
     unchecked_count: { title: "Meetings left unchecked", type: "integer", minimum: 0 },
     past_meetings: { title: "Meetings already filed", type: "string", enum: PAST },
+    incomplete: { title: "Incomplete", type: "boolean" },
+    incomplete_reason: { title: "Incomplete reason", type: "string", minLength: 1, maxLength: 500 },
     outcome: { title: "Outcome", type: "string" },
+    note: { title: "Provider note", type: "string", minLength: 1, maxLength: 500 },
     trust: { type: "string", enum: [UNTRUSTED] },
   },
 } as const
@@ -71,9 +79,10 @@ const PLAN_ANSWER = {
     method: { type: "string", const: "commit_folder_remove_series" },
     account: { type: "string" },
     output: OUTPUT,
-    changes: { type: "array", maxItems: 4, items: { type: "string", minLength: 1, maxLength: 500 } },
+    changes: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 500 } },
     trust: { type: "string", const: UNTRUSTED },
     request: INPUT,
+    recheck: { type: "object", additionalProperties: true },
   },
 } as const
 
@@ -107,6 +116,12 @@ function parseRequest(raw: Readonly<Record<string, unknown>>): FolderRemoveSerie
   }
   // `remove_all` takes out meetings filed by hand, so it stays out unless a caller asks for it by name.
   const pastMeetings = raw.past_meetings === undefined ? "keep" : oneOf(raw.past_meetings, PAST, "past_meetings")
+  if (pastMeetings === "remove_added" && ruleID === undefined) {
+    throw invalidRequest(
+      "remove_added needs the exact rule_id that bounds the meetings it removes",
+      "Read list_series_rules, then preview again with that rule_id and past_meetings remove_added.",
+    )
+  }
   return {
     ...(ruleID === undefined ? {} : { ruleID }),
     ...(folderID === undefined ? {} : { folderID }),
@@ -133,25 +148,33 @@ function requestOf(call: MethodCall): FolderRemoveSeriesRequest {
 }
 
 /** `plan_folder_remove_series`: preview stopping one series rule, without stopping it. */
-export function planFolderRemoveSeriesHandler(_runtime: HandlerRuntime): MethodHandler {
+export function planFolderRemoveSeriesHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Preview stopping one of the user's own recurring series rules for one Wispr Flow folder, only when the user asks. It writes nothing and answers the planId commit_folder_remove_series commits. Show the folder and what happens to the meetings already filed to the user first.",
+      "Preview stopping a Wispr Flow series rule; inputs rule_id, or folder_id with meeting_id or calendar_id, and past_meetings keep, remove_added or remove_all; remove_added needs rule_id. Writes nothing; answers planId for commit_folder_remove_series; irreversible; not Granola, Plaud or GWS Calendar.",
     input: INPUT as JsonSchema,
     output: PLAN_ANSWER as JsonSchema,
     async run(input, call) {
       const request = parseRequest(input)
       checkBudget(request as unknown as Record<string, unknown>)
-      const target =
+      const located =
         request.ruleID === undefined
-          ? `the series of ${request.meetingID === undefined ? `the calendar event ${request.calendarID ?? ""}` : `the meeting ${request.meetingID}`} in the folder ${request.folderID ?? ""}`
-          : `the series rule ${request.ruleID}`
+          ? { folder: await folderTarget(runtime, call, request.folderID ?? "") }
+          : await seriesRule(runtime, call, request.ruleID)
+      const folder = located.folder
+      const rule = "rule" in located ? located.rule : undefined
+      const folderID = folder.id
+      const starts = rule === undefined ? "the rule was set" : `the rule's start (starts_from ${rule.startsFrom})`
+      const target =
+        rule === undefined
+          ? `the series of ${request.meetingID === undefined ? `the calendar event ${request.calendarID ?? ""}` : `the meeting ${request.meetingID}`} in the folder "${folder.name}" (id ${folder.id})`
+          : `the series rule ${rule.id} for the folder "${folder.name}" (id ${folder.id}) (scope ${rule.scope}, starts_from ${rule.startsFrom})`
       const past =
         request.pastMeetings === "keep"
-          ? "The meetings already in the folder stay."
+          ? "Meetings already in the folder stay and keep their current audience."
           : request.pastMeetings === "remove_added"
-            ? "The user's meetings of the series filed since the rule was set are taken out; the meetings themselves are kept."
-            : "Every meeting of the series the user ever filed in the folder is taken out, ones filed by hand included; the meetings themselves are kept."
+            ? `The user's meetings of the series filed since ${starts} are also taken out of the folder; the meetings themselves are kept, and anyone who could see them only through a shared folder loses access.`
+            : "Every meeting of the series the user ever filed in the folder is taken out, ones filed by hand included; the meetings themselves are kept, and anyone who could see them only through a shared folder loses access."
       return planAnswer(
         "commit_folder_remove_series",
         call.account,
@@ -160,11 +183,21 @@ export function planFolderRemoveSeriesHandler(_runtime: HandlerRuntime): MethodH
           stopped: true,
           past_meetings: request.pastMeetings,
           ...(request.ruleID === undefined ? {} : { rule_id: request.ruleID }),
-          ...(request.folderID === undefined ? {} : { folder_id: request.folderID }),
+          folder_id: folderID,
+          folder_name: folder.name,
+          audience: folder.audience,
+          ...(rule === undefined ? {} : { scope: rule.scope, starts_from: rule.startsFrom }),
           trust: UNTRUSTED,
         },
         { ...(request.ruleID === undefined ? {} : { rule_id: request.ruleID }), ...(request.folderID === undefined ? {} : { folder_id: request.folderID }), ...(request.meetingID === undefined ? {} : { meeting_id: request.meetingID }), ...(request.calendarID === undefined ? {} : { calendar_id: request.calendarID }), past_meetings: request.pastMeetings },
-        [`Stop adding new meetings of ${target} to its folder.`, past, "Only the user's own rule ends: other people's rules and their meetings stay."],
+        [
+          `Stop adding new meetings of ${target}.`,
+          `Audience: ${folder.audience}`,
+          past,
+          "Only the user's own rule ends: other people's rules and their meetings stay; if Wispr Flow has no such rule the commit answers stopped: false, and meetings whose calendar cannot be read are left as unchecked_count.",
+          "This action is irreversible: it has no undo action in this plugin, and filing the series again later creates a new rule that cannot restore the previous rule or the meetings it removed.",
+        ],
+        rule === undefined ? folderCapture(folder) : seriesCapture(rule, folder),
       )
     },
   }
@@ -174,26 +207,34 @@ export function planFolderRemoveSeriesHandler(_runtime: HandlerRuntime): MethodH
 export function commitFolderRemoveSeriesHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Commit a plan_folder_remove_series: stop the same series rule and treat the meetings already filed the same way, as the account its plan was made for. It takes only the planId plan_folder_remove_series answered.",
+      "Commit a plan_folder_remove_series: stop the same Wispr Flow series rule with the same past_meetings choice and account; input planId only. Irreversible; runs stop_adding_series_to_folder once. Not Granola, Plaud or GWS Calendar.",
     input: COMMIT_INPUT as JsonSchema,
     output: COMMIT_ANSWER as JsonSchema,
     async run(_input, call) {
       const request = requestOf(call)
-      const answer = await runtime.provider.call({ account: call.account, tool: "stop_adding_series_to_folder", request: toolInput(request), call })
+      const verify = async () => {
+        if (request.ruleID === undefined) await recheckFolder(runtime, call, "commit_folder_remove_series")
+        else await recheckSeries(runtime, call, "commit_folder_remove_series")
+      }
+      await verify()
+      const answer = await runtime.provider.call({ account: call.account, tool: "stop_adding_series_to_folder", request: toolInput(request), call, verify })
       const facts = writeFacts(answer)
-      const record = typeof answer === "object" && answer !== null && !Array.isArray(answer) ? (answer as Record<string, unknown>) : {}
       await announceChanged(call, "folder-remove-series")
+      const scope = facts.scope === "all" || facts.scope === "from_this" ? facts.scope : undefined
       return commitAnswer(call.account, {
         account: call.account,
         ...(facts.ruleID === undefined && request.ruleID === undefined ? {} : { rule_id: facts.ruleID ?? request.ruleID }),
         ...(facts.folderID === undefined && request.folderID === undefined ? {} : { folder_id: facts.folderID ?? request.folderID }),
-        stopped: record["stopped"] === true,
+        stopped: facts.stopped ?? false,
         ...(facts.removed === undefined ? {} : { removed_count: facts.removed }),
-        ...(typeof record["unchecked_count"] === "number" && Number.isSafeInteger(record["unchecked_count"]) && record["unchecked_count"] >= 0
-          ? { unchecked_count: record["unchecked_count"] as number }
-          : {}),
+        ...(facts.unchecked === undefined ? {} : { unchecked_count: facts.unchecked }),
+        ...(scope === undefined ? {} : { scope }),
+        ...(facts.startsFrom === undefined ? {} : { starts_from: oneLine(facts.startsFrom, 120) }),
         past_meetings: request.pastMeetings,
         ...(facts.outcome === undefined ? {} : { outcome: oneLine(facts.outcome, 64) }),
+        ...(facts.incomplete === undefined ? {} : { incomplete: facts.incomplete }),
+        ...(facts.incompleteReason === undefined ? {} : { incomplete_reason: oneLine(facts.incompleteReason, 500) }),
+        ...(facts.note === undefined ? {} : { note: oneLine(facts.note, 500) }),
         trust: UNTRUSTED,
       })
     },

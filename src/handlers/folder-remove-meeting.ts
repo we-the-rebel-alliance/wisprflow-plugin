@@ -2,16 +2,16 @@
  * `plan_folder_remove_meeting` and `commit_folder_remove_meeting`: preview and commit taking one meeting out of one
  * folder.
  *
- * The preview writes nothing and calls Wispr Flow not at all. It checks both references and answers the meeting and the
- * folder a person will separate. The commit takes only the `planId`, runs `remove_meeting_from_folder` for the account
- * its plan was made for, and tells every app the meetings source changed. The meeting and its notes are kept, and it
- * stays in its other folders, so the action is reversible.
+ * The preview checks both references, reads the target folder, and answers the meeting and the folder a person will
+ * separate. The commit takes only the `planId`, runs `remove_meeting_from_folder` for the account its plan was made for,
+ * and tells every app the meetings source changed. The meeting and its notes are kept, and it stays in its other folders.
  */
 import { COMMIT_INPUT } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { writeFacts } from "../provider/changes.ts"
 import { announceChanged, checkBudget, commitAnswer, oneLine, plannedRequest, planAnswer, UNTRUSTED } from "./actions.ts"
+import { folderCapture, folderTarget, recheckFolder } from "./folder-target.ts"
 import { extraFields, folderReference, invalidRequest, meetingReference } from "./write-shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
@@ -41,6 +41,8 @@ const OUTPUT = {
     account: { title: "Account", type: "string" },
     meeting_id: { title: "Meeting", type: "string" },
     folder_id: { title: "Folder", type: "string" },
+    folder_name: { title: "Folder name", type: "string", minLength: 1, maxLength: 200 },
+    audience: { title: "Audience", type: "string", minLength: 1, maxLength: 4000 },
     outcome: { title: "Outcome", type: "string" },
     trust: { type: "string", enum: [UNTRUSTED] },
   },
@@ -54,9 +56,10 @@ const PLAN_ANSWER = {
     method: { type: "string", const: "commit_folder_remove_meeting" },
     account: { type: "string" },
     output: OUTPUT,
-    changes: { type: "array", maxItems: 4, items: { type: "string", minLength: 1, maxLength: 500 } },
+    changes: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 500 } },
     trust: { type: "string", const: UNTRUSTED },
     request: INPUT,
+    recheck: { type: "object", additionalProperties: true },
   },
 } as const
 
@@ -80,25 +83,31 @@ function requestOf(call: MethodCall): FolderRemoveMeetingRequest {
 }
 
 /** `plan_folder_remove_meeting`: preview taking one meeting out of one folder, without removing it. */
-export function planFolderRemoveMeetingHandler(_runtime: HandlerRuntime): MethodHandler {
+export function planFolderRemoveMeetingHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Preview taking one Wispr Flow meeting out of one folder, only when the user asks. It writes nothing and answers the planId commit_folder_remove_meeting commits. Show the meeting, the folder and who loses access to the user first.",
+      "Preview removing one Wispr Flow meeting from one folder; inputs meeting_id and folder_id. Reads the folder name and audience, writes nothing and answers the planId commit_folder_remove_meeting commits. Not Granola, Plaud or GWS Calendar.",
     input: INPUT as JsonSchema,
     output: PLAN_ANSWER as JsonSchema,
     async run(input, call) {
       const request = parseRequest(input)
       checkBudget(request as unknown as Record<string, unknown>)
+      const target = await folderTarget(runtime, call, request.folderID)
+      const loss = target.shared
+        ? "Anyone who could see this meeting only through this folder loses access; the meeting, its notes and its other folders stay."
+        : "The meeting and its notes are kept, along with every other folder it is in; only its place in this private folder is removed."
       return planAnswer(
         "commit_folder_remove_meeting",
         call.account,
-        { account: call.account, meeting_id: request.meetingID, folder_id: request.folderID, trust: UNTRUSTED },
+        { account: call.account, meeting_id: request.meetingID, folder_id: target.id, folder_name: target.name, audience: target.audience, trust: UNTRUSTED },
         { meeting_id: request.meetingID, folder_id: request.folderID },
         [
-          `Take the meeting ${request.meetingID} out of the folder ${request.folderID}.`,
-          "The meeting and its notes are kept, and it stays in every other folder it is in. Anyone who could see it only through this folder loses access.",
-          "wisprflow.folder-add-meeting undoes this.",
+          `Take the meeting ${request.meetingID} out of the folder "${target.name}" (id ${target.id}).`,
+          `Audience: ${target.audience}`,
+          loss,
+          "This removal has no undo action claim in this plugin; if the folder still allows filing, wisprflow.folder-add-meeting can file the meeting there again when the person asks.",
         ],
+        folderCapture(target),
       )
     },
   }
@@ -108,13 +117,17 @@ export function planFolderRemoveMeetingHandler(_runtime: HandlerRuntime): Method
 export function commitFolderRemoveMeetingHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Commit a plan_folder_remove_meeting: take the same meeting out of the same folder, as the account its plan was made for. It takes only the planId plan_folder_remove_meeting answered.",
+      "Commit a plan_folder_remove_meeting: take the same Wispr Flow meeting out of the same folder for the same account; input planId only. Runs remove_meeting_from_folder once. Wispr Flow only, not Granola, Plaud or GWS Calendar.",
     input: COMMIT_INPUT as JsonSchema,
     output: COMMIT_ANSWER as JsonSchema,
     async run(_input, call) {
       const request = requestOf(call)
+      const verify = async () => {
+        await recheckFolder(runtime, call, "commit_folder_remove_meeting")
+      }
+      await verify()
       const facts = writeFacts(
-        await runtime.provider.call({ account: call.account, tool: "remove_meeting_from_folder", request: { meeting_id: request.meetingID, folder_id: request.folderID }, call }),
+        await runtime.provider.call({ account: call.account, tool: "remove_meeting_from_folder", request: { meeting_id: request.meetingID, folder_id: request.folderID }, call, verify }),
       )
       await announceChanged(call, "folder-remove-meeting")
       return commitAnswer(call.account, {

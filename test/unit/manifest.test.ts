@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { accountName, accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { checkManifest, manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { evaluate, rulesFor } from "@we-the-rebel-alliance/plugin-contract/access"
 import { methodEntries } from "@we-the-rebel-alliance/plugin-contract/register"
 import { handlersFor } from "../../src/handlers/index.ts"
 import { manifest, packageName, version } from "../../src/manifest.ts"
@@ -40,7 +41,9 @@ const COMMIT_METHODS = PAIRS.map(([, commit]) => commit)
 test("the package and the manifest share one name", () => {
   assert.equal(manifest.plugin.name, "wisprflow")
   assert.equal(packageName, "@we-the-rebel-alliance/wisprflow-plugin")
-  assert.equal(version, "0.0.14")
+  assert.equal(version, "0.0.0-beta")
+  assert.equal(manifest.version, 2)
+  assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
   assert.equal(checkManifest(manifest).ok, true)
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
@@ -76,15 +79,29 @@ test("the methods table classifies all 47 callables, including every pass-throug
     "mcp:edit_meeting_notes": "write",
     "mcp:create_folder": "write",
     "mcp:rename_folder": "write",
-    "mcp:add_meeting_to_folder": "write",
+    // Filing into a shared folder widens access, so these are class share, not write.
+    "mcp:add_meeting_to_folder": "share",
     // The contract refuses any class but delete for a remove_* method, and the tool takes a meeting out of a folder.
     "mcp:remove_meeting_from_folder": "delete",
-    "mcp:add_series_to_folder": "write",
-    "mcp:stop_adding_series_to_folder": "write",
+    "mcp:add_series_to_folder": "share",
+    // Stopping a rule can take meetings out of a folder, so it carries the stricter delete class.
+    "mcp:stop_adding_series_to_folder": "delete",
     "mcp:get_meeting_attachments": "read",
     "mcp:list_series_rules": "read",
   }
   for (const [name, cls] of Object.entries(WRITES)) assert.equal(manifest.methods[name]?.class, cls, name)
+
+  const COMMIT_CLASSES: Readonly<Record<string, string>> = {
+    commit_notes_append: "write",
+    commit_notes_edit: "write",
+    commit_folder_create: "write",
+    commit_folder_rename: "write",
+    commit_folder_add_meeting: "share",
+    commit_folder_remove_meeting: "delete",
+    commit_folder_add_series: "share",
+    commit_folder_remove_series: "delete",
+  }
+  for (const [name, cls] of Object.entries(COMMIT_CLASSES)) assert.equal(manifest.methods[name]?.class, cls, `${name} is class ${cls}`)
 
   for (const [name, method] of Object.entries(manifest.methods)) {
     if (name === "events_list" || name === "probe" || name === "calendar_agenda" || PLAN_METHODS.includes(name)) assert.equal(method.accounts, "optional", name)
@@ -97,12 +114,84 @@ test("the methods table classifies all 47 callables, including every pass-throug
     .filter(([, method]) => method.effect === "ask")
     .map(([name]) => name)
     .sort()
-  assert.deepEqual(asking, ["mcp:get_meeting_participants_enriched", "mcp:get_participant_contacts"])
+  assert.deepEqual(asking, [
+    "commit_folder_add_meeting",
+    "commit_folder_add_series",
+    "commit_folder_remove_meeting",
+    "commit_folder_remove_series",
+    "commit_folder_rename",
+    "mcp:add_meeting_to_folder",
+    "mcp:add_series_to_folder",
+    "mcp:add_to_meeting_notes",
+    "mcp:create_folder",
+    "mcp:edit_meeting_notes",
+    "mcp:get_meeting_participants_enriched",
+    "mcp:get_participant_contacts",
+    "mcp:remove_meeting_from_folder",
+    "mcp:rename_folder",
+    "mcp:stop_adding_series_to_folder",
+  ])
+  const denied = Object.entries(manifest.methods)
+    .filter(([, method]) => method.effect === "deny")
+    .map(([name]) => name)
+    .sort()
+  assert.deepEqual(denied, [])
   assert.equal(manifest.methods.events_list?.operations?.[0], "search_meetings")
   assert.equal(manifest.methods.calendar_agenda?.operations?.[0], "list_upcoming_meetings")
+  for (const [method, operations] of [
+    ["plan_folder_rename", ["list_folders"]],
+    ["plan_folder_add_meeting", ["list_folders"]],
+    ["plan_folder_remove_meeting", ["list_folders"]],
+    ["plan_folder_add_series", ["list_folders"]],
+    ["plan_folder_remove_series", ["list_series_rules", "list_folders"]],
+  ] as const) {
+    assert.deepEqual(manifest.methods[method]?.operations, operations, `${method} declares the reads its preview makes`)
+  }
+})
+
+test("the generated access rules keep nonlocal commits and sensitive reads asking and hook-guard raw mutations", () => {
+  for (const level of ["all", "ask-changes", "read-only"] as const) {
+    const rules = rulesFor(manifest, level, ["work", "personal"])
+    const rawExpected = level === "read-only" ? "deny" : "ask"
+    for (const tool of [
+      "add_to_meeting_notes",
+      "edit_meeting_notes",
+      "create_folder",
+      "rename_folder",
+      "add_meeting_to_folder",
+      "remove_meeting_from_folder",
+      "add_series_to_folder",
+      "stop_adding_series_to_folder",
+    ]) {
+      assert.equal(evaluate(rules, `wisprflow-work_${tool}`, "*"), rawExpected, `${tool} at ${level}`)
+      assert.equal(evaluate(rules, `wisprflow-personal_${tool}`, "*"), rawExpected, `${tool} for personal at ${level}`)
+    }
+    for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched"]) {
+      assert.equal(evaluate(rules, `wisprflow-work_${tool}`, "*"), "ask", `${tool} asks at ${level}`)
+    }
+    const nonlocalExpected = level === "read-only" ? "deny" : "ask"
+    for (const method of ["commit_folder_rename", "commit_folder_add_meeting", "commit_folder_remove_meeting", "commit_folder_add_series", "commit_folder_remove_series"]) {
+      assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), nonlocalExpected, `${method} at ${level}`)
+    }
+    const localExpected = level === "all" ? "allow" : level === "ask-changes" ? "ask" : "deny"
+    for (const method of ["commit_notes_append", "commit_notes_edit", "commit_folder_create"]) {
+      assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), localExpected, `${method} at ${level}`)
+    }
+    for (const method of PLAN_METHODS) assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), "allow", `${method} is a read at ${level}`)
+  }
 })
 
 test("the eight writes are a plan that writes nothing and a commit that runs one vendor tool", () => {
+  const COMMIT_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+    plan_notes_append: ["add_to_meeting_notes"],
+    plan_notes_edit: ["edit_meeting_notes"],
+    plan_folder_create: ["create_folder"],
+    plan_folder_rename: ["rename_folder", "list_folders"],
+    plan_folder_add_meeting: ["add_meeting_to_folder", "list_folders"],
+    plan_folder_remove_meeting: ["remove_meeting_from_folder", "list_folders"],
+    plan_folder_add_series: ["add_series_to_folder", "list_folders"],
+    plan_folder_remove_series: ["stop_adding_series_to_folder", "list_series_rules", "list_folders"],
+  }
   for (const [plan, commit, tool] of PAIRS) {
     const planner = manifest.methods[plan]
     const committer = manifest.methods[commit]
@@ -110,23 +199,26 @@ test("the eight writes are a plan that writes nothing and a commit that runs one
     assert.equal(planner.class, "read", `${plan} writes nothing, so it is a read`)
     assert.equal(planner.plans, true, `${plan} plans`)
     assert.equal(planner.accounts, "optional", `${plan} resolves the account a person is choosing for`)
-    assert.equal(committer.class, "write", `${commit} changes something`)
+    assert.notEqual(committer.class, "read", `${commit} changes something`)
     assert.equal(committer.commits, plan, `${commit} commits ${plan}`)
     assert.equal(committer.accounts, "none", `${commit} takes only the planId, and the grant names the account`)
-    assert.deepEqual(committer.operations, [tool], `${commit} runs ${tool}`)
+    assert.deepEqual(committer.operations, COMMIT_OPERATIONS[plan], `${commit} declares its write and target recheck reads`)
+    assert.equal(committer.operations?.[0], tool, `${commit} runs ${tool}`)
     // The pass-through row for the same tool is its own declaration, and its class is the contract's own.
     assert.ok(manifest.methods[`mcp:${tool}`] !== undefined, `${tool} is still declared as a pass-through tool`)
   }
 })
 
-test("the three sources name their method, service, size and signals", () => {
+test("the three sources name their method, category, privacy, service, size and signals", () => {
   const [events, list, calendar] = manifest.sources
   assert.equal(manifest.sources.length, 3)
   assert.equal(events?.id, "wisprflow.meetings")
   assert.equal(events?.kind, "events")
+  assert.equal(events?.category, "meeting")
   assert.equal(events?.reads, "meeting")
   assert.equal(list?.id, "wisprflow.meetings.list")
   assert.equal(list?.kind, "snapshot")
+  assert.equal(list?.category, "meeting")
   assert.equal(list?.output, "list")
   for (const source of [events, list]) {
     assert.equal(source?.method, "events_list")
@@ -139,6 +231,9 @@ test("the three sources name their method, service, size and signals", () => {
     assert.deepEqual(source?.operations, ["search_meetings"])
     // The eight writes nudge the meetings source after their change, so the meetings sources carry the signal.
     assert.deepEqual(source?.signals, ["bus"])
+    // Whole-source consent only: there is no provider filter to restrict, and no verified provider subject mapping.
+    assert.equal(source?.scope, undefined)
+    assert.equal(source?.identityService, undefined)
   }
   assert.deepEqual(events?.input, { source: "wisprflow" })
   assert.deepEqual(list?.input, { source: "wisprflow", list: "meetings" })
@@ -154,19 +249,24 @@ test("the three sources name their method, service, size and signals", () => {
   assert.deepEqual(calendar?.operations, ["list_upcoming_meetings"])
   // The calendar is read only, so it declares no signal: nothing in it is ever announced.
   assert.equal(calendar?.signals, undefined)
+  assert.equal(calendar?.scope, undefined)
+  assert.equal(calendar?.identityService, undefined)
   assert.equal(calendar?.private, true)
   assert.equal(calendar?.cost?.class, "free")
   assert.equal(calendar?.maxBytes, 65_536)
 })
 
-test("the eight actions name a plan, a commit, an effect and what they act on", () => {
+test("the eight actions name a plan, a commit, effects, reversibility and what they act on", () => {
   assert.equal(manifest.actions.length, 8)
   for (const [index, [plan, commit]] of PAIRS.entries()) {
     const action = manifest.actions[index]
     assert.ok(action !== undefined)
     assert.equal(action.preview, plan)
     assert.equal(action.commit, commit)
-    assert.equal(action.effect, "local", `${action.id} keeps to the person's own workspace`)
+    assert.ok(action.title.length > 0 && action.title.length <= 80, `${action.id} has a title`)
+    assert.ok(action.description.length > 0 && action.description.length <= 500, `${action.id} has a description`)
+    assert.equal(typeof action.reversible, "boolean", `${action.id} states reversibility`)
+    assert.ok(Array.isArray(action.effects) && action.effects.length > 0, `${action.id} states its effects`)
   }
   const byID = new Map(manifest.actions.map((action) => [action.id, action]))
   assert.deepEqual([...byID.keys()], [
@@ -179,19 +279,51 @@ test("the eight actions name a plan, a commit, an effect and what they act on", 
     "wisprflow.folder-add-series",
     "wisprflow.folder-remove-series",
   ])
-  // The two note writes act on a meeting the events or list source lists; the folder writes act on no listed item.
-  for (const id of ["wisprflow.notes-append", "wisprflow.notes-edit"]) {
-    assert.deepEqual(byID.get(id)?.appliesTo?.sources, ["wisprflow.meetings", "wisprflow.meetings.list"], id)
+  // Notes and a new private folder stay local; folder renames and shared-folder filing reach other people.
+  for (const id of ["wisprflow.notes-append", "wisprflow.notes-edit", "wisprflow.folder-create"]) {
+    assert.deepEqual(byID.get(id)?.effects, ["local"], id)
+    assert.equal(byID.get(id)?.reversible, false, `${id} states no unsupported undo`)
+    assert.equal(byID.get(id)?.undo, undefined, `${id} has no undo action`)
+  }
+  for (const id of ["wisprflow.folder-rename", "wisprflow.folder-add-meeting", "wisprflow.folder-remove-meeting"]) {
+    assert.deepEqual(byID.get(id)?.effects, ["notify"], `${id} can reach the members of a shared folder`)
+  }
+  // Series add and remove cannot restore the previous rule or meetings, so they state irreversibility truthfully.
+  for (const id of ["wisprflow.folder-add-series", "wisprflow.folder-remove-series"]) {
+    assert.deepEqual(byID.get(id)?.effects, ["notify", "irreversible"], `${id} reaches others and cannot be undone`)
+    assert.equal(byID.get(id)?.reversible, false, `${id} cannot be undone`)
+    assert.equal(byID.get(id)?.undo, undefined, `${id} has no undo action`)
+  }
+  // Removal from a folder has no plugin undo claim (whoever already read a shared meeting has read it).
+  assert.equal(byID.get("wisprflow.folder-remove-meeting")?.reversible, false, "a folder removal has no universal undo")
+  assert.equal(byID.get("wisprflow.folder-remove-meeting")?.undo, undefined)
+  assert.equal(byID.get("wisprflow.folder-rename")?.reversible, false, "a folder rename has no distinct undo action")
+  assert.equal(byID.get("wisprflow.folder-rename")?.undo, undefined)
+  // The six meeting actions act on a meeting the events or list source lists, and bind the event's meetingId.
+  const meetingActions: Readonly<Record<string, { readonly promptField?: string }>> = {
+    "wisprflow.notes-append": { promptField: "text" },
+    "wisprflow.notes-edit": { promptField: "new_text" },
+    "wisprflow.folder-add-meeting": {},
+    "wisprflow.folder-remove-meeting": {},
+    "wisprflow.folder-add-series": {},
+    "wisprflow.folder-remove-series": {},
+  }
+  for (const [id, extra] of Object.entries(meetingActions)) {
+    const applies = byID.get(id)?.appliesTo
+    assert.deepEqual(applies?.sources, ["wisprflow.meetings", "wisprflow.meetings.list"], id)
+    assert.deepEqual(
+      applies?.events,
+      [{ kind: "meeting", input: { meeting_id: "ids.meetingId" }, ...extra }],
+      id,
+    )
   }
   for (const id of ["wisprflow.folder-create", "wisprflow.folder-rename"]) {
     assert.equal(byID.get(id)?.appliesTo, undefined, `${id} acts on no listed item`)
-    assert.equal(byID.get(id)?.reversible, undefined, `${id} states no undo`)
   }
-  for (const id of ["wisprflow.folder-add-meeting", "wisprflow.folder-remove-meeting", "wisprflow.folder-add-series", "wisprflow.folder-remove-series"]) {
-    assert.equal(byID.get(id)?.reversible, true, `${id} can be undone`)
-  }
-  // A folder rename cannot be undone by another call, and a folder create is undone only by a delete the plugin has none of.
-  assert.notEqual(byID.get("wisprflow.folder-rename")?.reversible, true)
+  // For this beta, folder-add-meeting is declared non-reversible (no non-MCP folder-membership read exists, and shared-folder notification cannot be undone); folder-remove-meeting remains the separate removal action.
+  assert.equal(byID.get("wisprflow.folder-add-meeting")?.reversible, false, "folder-add-meeting declares reversible: false for this beta")
+  assert.equal(byID.get("wisprflow.folder-add-meeting")?.undo, undefined, "folder-add-meeting omits undo for this beta")
+  assert.ok(byID.get("wisprflow.folder-remove-meeting")?.preview !== undefined && byID.get("wisprflow.folder-remove-meeting")?.commit !== undefined, "folder-remove-meeting remains a separate declared action")
 })
 
 test("the plugin declares one honest bus event, and only the one it emits", () => {
@@ -219,7 +351,11 @@ test("two aliases are two servers, and the default is the plugin's own name", ()
   assert.equal(accountName(manifest.plugin.name, "default"), "wisprflow")
 })
 
-test("the namespace line is inside the fixed-context budget", () => {
+test("every tool description and the namespace line are inside their budgets and on one line", () => {
+  for (const [name, handler] of Object.entries(handlersFor(runtimeFor()))) {
+    assert.ok(handler.description.length > 0 && handler.description.length <= 300, `${name} description is ${handler.description.length} characters`)
+    assert.ok(!/[\r\n]/.test(handler.description), `${name} description is one line`)
+  }
   assert.ok(manifest.plugin.summary.length <= 400)
-  assert.ok(!manifest.plugin.summary.includes("\n"))
+  assert.ok(!/[\r\n]/.test(manifest.plugin.summary))
 })

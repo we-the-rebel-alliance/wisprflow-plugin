@@ -11,6 +11,7 @@ import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { writeFacts } from "../provider/changes.ts"
 import { announceChanged, checkBudget, commitAnswer, oneLine, plannedRequest, planAnswer, UNTRUSTED } from "./actions.ts"
+import { identityCapture, recheckBinding } from "./folder-target.ts"
 import { calendarReference, extraFields, invalidRequest, meetingReference, prose } from "./write-shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
@@ -44,6 +45,7 @@ const OUTPUT = {
     meeting_id: { title: "Meeting", type: "string" },
     calendar_id: { title: "Calendar event", type: "string" },
     text: { title: "Characters added", type: "integer", minimum: 1, maximum: TEXT_MAX },
+    added_text: { title: "Text to add", type: "string", maxLength: TEXT_MAX },
     outcome: { title: "Outcome", type: "string" },
     already_present: { title: "Already present", type: "boolean" },
     trust: { type: "string", enum: [UNTRUSTED] },
@@ -58,9 +60,10 @@ const PLAN_ANSWER = {
     method: { type: "string", const: "commit_notes_append" },
     account: { type: "string" },
     output: OUTPUT,
-    changes: { type: "array", maxItems: 3, items: { type: "string", minLength: 1, maxLength: 500 } },
+    changes: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 500 } },
     trust: { type: "string", const: UNTRUSTED },
     request: INPUT,
+    recheck: { type: "object", additionalProperties: true },
   },
 } as const
 
@@ -98,16 +101,17 @@ function requestOf(call: MethodCall): NotesAppendRequest {
 }
 
 /** `plan_notes_append`: preview adding Markdown to one meeting's notes, without writing. */
-export function planNotesAppendHandler(_runtime: HandlerRuntime): MethodHandler {
+export function planNotesAppendHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Preview adding Markdown to the end of one Wispr Flow meeting's notes, only when the user asks. It writes nothing and answers the planId commit_notes_append commits. Show the meeting and the text to the user first.",
+      "Preview appending Markdown to one Wispr Flow meeting's notes; inputs meeting_id or calendar_id, and text of 1-16384 characters. Writes nothing and answers the planId commit_notes_append commits. Use only for Wispr Flow when asked; not Granola, Plaud or GWS Calendar.",
     input: INPUT as JsonSchema,
     output: PLAN_ANSWER as JsonSchema,
     async run(input, call) {
       const request = parseRequest(input)
       checkBudget(request as unknown as Record<string, unknown>)
       const target = request.meetingID === undefined ? `the calendar event ${request.calendarID ?? ""}` : `the meeting ${request.meetingID}`
+      const recheck = await identityCapture(runtime, call)
       return planAnswer(
         "commit_notes_append",
         call.account,
@@ -116,13 +120,17 @@ export function planNotesAppendHandler(_runtime: HandlerRuntime): MethodHandler 
           ...(request.meetingID === undefined ? {} : { meeting_id: request.meetingID }),
           ...(request.calendarID === undefined ? {} : { calendar_id: request.calendarID }),
           text: request.text.length,
+          added_text: request.text,
           trust: UNTRUSTED,
         },
         { ...(request.meetingID === undefined ? {} : { meeting_id: request.meetingID }), ...(request.calendarID === undefined ? {} : { calendar_id: request.calendarID }), text: request.text },
         [
-          `Add ${request.text.length} characters to the end of the notes of ${target}.`,
-          "Existing text is not changed, and the text appears on the person's devices after they sync.",
+          `Append ${request.text.length} characters to the end of the notes of ${target}.`,
+          `The exact text being added: "${oneLine(request.text, 220)}" (also in output.added_text).`,
+          "Existing text is not changed; resending the same text is a no-op (already_present: true), and the text appears on the person's devices after sync.",
+          "This change is local to the account and has no undo action in this plugin.",
         ],
+        recheck,
       )
     },
   }
@@ -132,12 +140,14 @@ export function planNotesAppendHandler(_runtime: HandlerRuntime): MethodHandler 
 export function commitNotesAppendHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "Commit a plan_notes_append: add the same text to the same meeting's notes, as the account its plan was made for. It takes only the planId plan_notes_append answered.",
+      "Commit a plan_notes_append: append its exact text to the same Wispr Flow meeting's notes and account; input planId only. Runs add_to_meeting_notes once. Wispr Flow only, not Granola, Plaud or GWS Calendar.",
     input: COMMIT_INPUT as JsonSchema,
     output: COMMIT_ANSWER as JsonSchema,
     async run(_input, call) {
       const request = requestOf(call)
-      const facts = writeFacts(await runtime.provider.call({ account: call.account, tool: "add_to_meeting_notes", request: toolInput(request), call }))
+      const verify = () => recheckBinding(runtime, call, "commit_notes_append")
+      await verify()
+      const facts = writeFacts(await runtime.provider.call({ account: call.account, tool: "add_to_meeting_notes", request: toolInput(request), call, verify }))
       await announceChanged(call, "notes-append")
       return commitAnswer(call.account, {
         account: call.account,

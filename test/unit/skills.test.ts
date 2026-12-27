@@ -28,6 +28,26 @@ test("reads every skills/<name>/SKILL.md from the package root", () => {
   )
 })
 
+test("the shipped skills keep the description budget, current names and sharing limits", () => {
+  const skills = readSkills()
+  for (const skill of skills) {
+    assert.ok(skill.description.length <= 300, `${skill.id} description is ${skill.description.length} characters`)
+    assert.ok(!/[\r\n]/.test(skill.description), `${skill.id} description is one line`)
+    assert.ok(!skill.content.includes("wisprflow_wisprflow"), `${skill.id} does not double the plugin prefix`)
+    assert.ok(!skill.content.includes("wisprflow-work_wisprflow"), `${skill.id} does not double the server prefix`)
+  }
+  const main = skills.find((skill) => skill.id === "wisprflow")
+  assert.ok(main !== undefined)
+  assert.match(main.content, /does not change a meeting's sharing setting/)
+  assert.match(main.content, /wisprflow_search_meetings/)
+  assert.match(main.content, /wisprflow-work_search_meetings/)
+  assert.match(main.content, /already_present: true/)
+  assert.match(main.content, /vendor's own tool asks every time, and the action shows more before you decide/)
+  assert.match(main.content, /do not set\s+`confirm_external` yourself/)
+  assert.match(main.content, /irreversible/)
+  assert.match(main.content, /do not retry automatically/i)
+})
+
 test("parses folded and literal block descriptions from the front matter", () => {
   const skills = readSkills(
     tree({

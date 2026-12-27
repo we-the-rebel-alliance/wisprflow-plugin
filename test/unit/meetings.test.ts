@@ -62,11 +62,12 @@ test("the meetings list screens the whole title before the cut, and lists an id 
   assert.deepEqual(answer.data.items, [{ id: "w-dup", text: "Once" }])
 })
 
-test("the meetings list refuses a cursor, a since, a limit or a scope, and an unknown source", async () => {
+test("the meetings list refuses a cursor, a since, a limit, a scope, an extra key and an unknown source", async () => {
   const search = wisprflow().search
   assert.equal(await code(meetingsList(search, ACCOUNT, { source: SOURCE, list: "meetings", cursor: "x" }, NOW)), "INPUT_INVALID")
   assert.equal(await code(meetingsList(search, ACCOUNT, { source: SOURCE, list: "meetings", since: SINCE }, NOW)), "INPUT_INVALID")
   assert.equal(await code(meetingsList(search, ACCOUNT, { source: SOURCE, list: "meetings", scope: { folders: ["secret"] } }, NOW)), "INPUT_INVALID")
+  assert.equal(await code(meetingsList(search, ACCOUNT, { source: SOURCE, list: "meetings", extra: "x" }, NOW)), "INPUT_INVALID")
   assert.equal(await code(meetingsList(search, ACCOUNT, { source: "other", list: "meetings" }, NOW)), "SOURCE_UNKNOWN")
 })
 
@@ -138,7 +139,7 @@ test("each meeting is one event: attendees and a shared meeting's owner as actor
   assert.ok(first !== undefined)
   assert.ok(second !== undefined)
   assert.deepEqual(
-    (({ external_id, kind, occurred_at, thread, title, text, url, labels, actors }) => ({ external_id, kind, occurred_at, thread, title, text, url, labels, actors }))(first),
+    (({ external_id, kind, occurred_at, thread, title, text, url, labels, actors, ids }) => ({ external_id, kind, occurred_at, thread, title, text, url, labels, actors, ids }))(first),
     {
       external_id: "w-01",
       kind: "meeting",
@@ -152,14 +153,49 @@ test("each meeting is one event: attendees and a shared meeting's owner as actor
         { role: "attendee", id: "mailto:ada@example.test", name: "Ada Example" },
         { role: "attendee", id: "name:Lin%20Sample", name: "Lin Sample" },
       ],
+      ids: { meetingId: "w-01" },
     },
   )
-  assert.deepEqual({ external_id: second.external_id, url: second.url, labels: second.labels, actors: second.actors }, {
+  assert.deepEqual({ external_id: second.external_id, url: second.url, labels: second.labels, actors: second.actors, ids: second.ids }, {
     external_id: "w-02",
     url: null,
     labels: ["shared"],
     actors: [{ role: "owner", id: "name:Bo%20Placeholder", name: "Bo Placeholder" }],
+    ids: { meetingId: "w-02" },
   })
+})
+
+test("labels come only from supplied flags, and private notes or transcript bodies never enter the event", async () => {
+  const search = async () => ({
+    meetings: [
+      {
+        id: "syn-01",
+        title: "Synthetic review",
+        start_time: "2026-11-20T10:00:00Z",
+        attendees: [{ name: "Synthetic Person", email: "SYNTHETIC@example.test" }],
+        owner: { name: "Synthetic Owner" },
+        share_link: "https://notes.example.test/shared/syn-01",
+        shared: true,
+        has_transcript: true,
+        summary: "Synthetic summary.",
+        content: "PRIVATE NOTES BODY",
+        transcript: "PRIVATE TRANSCRIPT BODY",
+      },
+    ],
+    has_more: false,
+  })
+  const page = await listEvents(search, OWNER, ACCOUNT, packageName, { since: SINCE }, NOW)
+  const event = page.events[0]
+  assert.ok(event !== undefined)
+  assert.deepEqual(event.labels, ["shared", "transcript"])
+  assert.equal(event.text, "Synthetic summary.")
+  assert.deepEqual(event.actors, [
+    { role: "owner", id: "name:Synthetic%20Owner", name: "Synthetic Owner" },
+    { role: "attendee", id: "mailto:synthetic@example.test", name: "Synthetic Person" },
+  ])
+  assert.ok(!JSON.stringify(page).includes("PRIVATE NOTES BODY"))
+  assert.ok(!JSON.stringify(page).includes("PRIVATE TRANSCRIPT BODY"))
+  assert.ok(!JSON.stringify(event).includes("wisprflow:"), "actors carry observed address or name schemes only, with no invented issuer")
 })
 
 test("a meeting is listed once it started 2 hours ago", async () => {

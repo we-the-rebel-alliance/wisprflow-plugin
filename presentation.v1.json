@@ -25,6 +25,6 @@
   ],
   "connection": {
     "accountLabel": "Wispr Flow account",
-    "instructions": "Sign in with the Wispr Flow account you use for Notetaker. Check access to the meetings you want to read."
+    "instructions": "Sign in to Wispr Flow through OpenCode to connect the account you use for Notetaker. Review the provider access OpenCode requests; the plugin asks for no OpenCode scope of its own."
   }
 }

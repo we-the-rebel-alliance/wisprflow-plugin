@@ -49,7 +49,8 @@ else.
 - Read transcripts, summaries, Scratchpad notes, folders, calendar events and contact details through Wispr Flow's own
   26 MCP tools, and read the next day's agenda as a snapshot.
 - Write a note, create or rename a folder, and file a meeting or a whole series into a folder, each as a preview a
-  person confirms before it changes anything.
+  person confirms before it changes anything. Previews show the exact text, folder target and audience; the vendor's own
+  write and delete tools ask every time, and the action shows more before you decide (`read-only` still refuses them).
 - Report every alias as `ready`, `needs_sign_in` or `error`, and name the signed-in owner of one alias.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
@@ -64,14 +65,16 @@ else.
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
   its vendor's API or MCP server. This repository is Wispr Flow's meetings, calendar agenda and its eight typed writes
   alone.
-- **Publishes:** the tag `v<version>` and its GitHub Release, carrying the packed npm tarball of
-  `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`.
-  The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
-  Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.0.0-beta`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570`; OpenCode's plugin API and SDK 2.6.4, pinned by version and `sha512`
-  integrity, with the host range `>=2.5.1 <2.7.0` tested on 2.6.4; and Wispr Flow's MCP server at
-  `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin.
+- **Publishes:** the beta release `v0.0.0-beta` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
+  npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
+  `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
+  plugin-contract v0. Nothing is published to npm.
+- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1, at commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`
+  in `package-lock.json`; OpenCode's plugin API and SDK
+  2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported beta target, `tested` empty
+  pending release qualification, and other versions starting and reporting untested status, refusing only when a
+  required API is missing; and Wispr Flow's MCP server at `https://api.wisprflow.ai/connect/mcp`, the vendor's live
+  server, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
   pins the release. `deploy` pins that release in its environments but does not run the plugin itself.
 
@@ -79,7 +82,7 @@ else.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.1/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 
 ## Highlights
@@ -92,10 +95,27 @@ The host chooses an available account method and verifies the selected account a
   its own OAuth session.
 - **No credentials of its own.** OpenCode owns sign-in, the MCP transport, permission prompts and limits.
 - **Eight typed writes.** A note append, a note edit, a folder create and rename, and filing a meeting or a whole
-  series in or out of a folder. Each previews a plan and writes nothing; each commit runs one vendor tool from that
-  plan, once, and nudges one `changed` event.
-- **Three access levels.** `all`, `ask-changes` and `read-only` set the ceiling for every generated rule, and the two
-  contact-data tools ask at every level.
+  series in or out of a folder. Notes and folder creation are `local`; folder rename and the four folder-filing
+  actions are `notify`. Adding or removing one meeting has no undo claim (whoever already read a meeting in a shared
+  folder has read it), and removing from external-company folders works without `confirm_external`. Adding a meeting
+  or series to an external-company folder requires `confirm_external: true` after naming the owner. Series add and
+  remove are `notify` and `irreversible` because a later add cannot restore the previous rule or meetings. Previews
+  disclose the exact text, resolved folder name, owner and complete recipient audience; unavailable folder metadata
+  refuses the preview instead of inventing a target, and long audiences are split across confirmation lines or refused
+  with `TOO_LARGE`, never truncated. Every commit rechecks the stable host credential evidence (credential id, method
+  and shared sign-in when present; the mutable display label is not binding and no revision or tenant is invented)
+  after awaited reads and after host tool resolution before dispatch, refusing re-sign drift, stale targets,
+  same-count audience swaps, name-only recipient fallbacks and changed series `starts_from` (which bounds
+  `"remove_added"`, so that mode requires the exact `rule_id`). Each preview writes nothing and calls no write tool; each
+  commit runs one vendor tool from its plan, once, and nudges one `changed` event. The vendor's own write and delete
+  tools ask every time; the action shows more before you decide (`read-only` still refuses them, and a commit asks at most once).
+- **Privacy and identity.** All three sources are private with an explicit `meeting` or `calendar` category. No scope
+  filter or verified provider identity service is declared, and meeting events carry only the supplied summary and
+  labels.
+- **Three access levels.** `all`, `ask-changes` and `read-only` set the ceiling for every generated rule. The two
+  contact-data tools and the non-local folder commits ask at every level; for the eight action-backed raw MCP write and
+  delete tools, the vendor's own tool asks every time and the action shows more before you decide (`read-only` still
+  refuses them).
 - **Account-bound cursors.** A cursor from another account or an older sign-in is refused, never silently restarted.
 - **A calendar agenda.** `calendar_agenda` reads the next day of upcoming meetings as the contract's `agenda`
   snapshot, soonest first.
@@ -105,12 +125,13 @@ The host chooses an available account method and verifies the selected account a
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.14
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta
 opencode mcp auth wisprflow
 ```
 
-Ask the agent to list your latest meetings, or call `status` to see every alias. The plugin needs OpenCode
-`>=2.5.1 <2.7.0`; it is tested on 2.6.4.
+Ask the agent to list your latest meetings, or call `status` to see every alias. OpenCode `2.6.7` is the supported
+beta target with `tested` empty pending release qualification; other versions start and report untested status,
+refusing only when a required API is missing.
 
 ## Documentation
 
@@ -152,10 +173,10 @@ The declaration below is generated from the manifest.
 | `mcp:edit_meeting_notes` | write | none | `edit_meeting_notes` |
 | `mcp:create_folder` | write | none | `create_folder` |
 | `mcp:rename_folder` | write | none | `rename_folder` |
-| `mcp:add_meeting_to_folder` | write | none | `add_meeting_to_folder` |
+| `mcp:add_meeting_to_folder` | share | none | `add_meeting_to_folder` |
 | `mcp:remove_meeting_from_folder` | delete | none | `remove_meeting_from_folder` |
-| `mcp:add_series_to_folder` | write | none | `add_series_to_folder` |
-| `mcp:stop_adding_series_to_folder` | write | none | `stop_adding_series_to_folder` |
+| `mcp:add_series_to_folder` | share | none | `add_series_to_folder` |
+| `mcp:stop_adding_series_to_folder` | delete | none | `stop_adding_series_to_folder` |
 | `mcp:get_meeting_attachments` | read | none | `get_meeting_attachments` |
 | `mcp:list_series_rules` | read | none | `list_series_rules` |
 | `calendar_agenda` | read | optional | `list_upcoming_meetings` |
@@ -165,37 +186,37 @@ The declaration below is generated from the manifest.
 | `commit_notes_edit` | write | none | `edit_meeting_notes` |
 | `plan_folder_create` | read | optional | none |
 | `commit_folder_create` | write | none | `create_folder` |
-| `plan_folder_rename` | read | optional | none |
-| `commit_folder_rename` | write | none | `rename_folder` |
-| `plan_folder_add_meeting` | read | optional | none |
-| `commit_folder_add_meeting` | write | none | `add_meeting_to_folder` |
-| `plan_folder_remove_meeting` | read | optional | none |
-| `commit_folder_remove_meeting` | write | none | `remove_meeting_from_folder` |
-| `plan_folder_add_series` | read | optional | none |
-| `commit_folder_add_series` | write | none | `add_series_to_folder` |
-| `plan_folder_remove_series` | read | optional | none |
-| `commit_folder_remove_series` | write | none | `stop_adding_series_to_folder` |
+| `plan_folder_rename` | read | optional | `list_folders` |
+| `commit_folder_rename` | write | none | `rename_folder`, `list_folders` |
+| `plan_folder_add_meeting` | read | optional | `list_folders` |
+| `commit_folder_add_meeting` | share | none | `add_meeting_to_folder`, `list_folders` |
+| `plan_folder_remove_meeting` | read | optional | `list_folders` |
+| `commit_folder_remove_meeting` | delete | none | `remove_meeting_from_folder`, `list_folders` |
+| `plan_folder_add_series` | read | optional | `list_folders` |
+| `commit_folder_add_series` | share | none | `add_series_to_folder`, `list_folders` |
+| `plan_folder_remove_series` | read | optional | `list_series_rules`, `list_folders` |
+| `commit_folder_remove_series` | delete | none | `stop_adding_series_to_folder`, `list_series_rules`, `list_folders` |
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
-| `wisprflow.meetings` | events | `meeting` | `events_list` | free |
-| `wisprflow.meetings.list` | snapshot | `list` | `events_list` | free |
-| `wisprflow.calendar` | snapshot | `agenda` | `calendar_agenda` | free |
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
+| `wisprflow.meetings` | events | `meeting` | `events_list` | meeting | true | `search_meetings` | free |
+| `wisprflow.meetings.list` | snapshot | `list` | `events_list` | meeting | true | `search_meetings` | free |
+| `wisprflow.calendar` | snapshot | `agenda` | `calendar_agenda` | calendar | true | `list_upcoming_meetings` | free |
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `wisprflow.notes-append` | local | `plan_notes_append` | `commit_notes_append` |
 | `wisprflow.notes-edit` | local | `plan_notes_edit` | `commit_notes_edit` |
 | `wisprflow.folder-create` | local | `plan_folder_create` | `commit_folder_create` |
-| `wisprflow.folder-rename` | local | `plan_folder_rename` | `commit_folder_rename` |
-| `wisprflow.folder-add-meeting` | local | `plan_folder_add_meeting` | `commit_folder_add_meeting` |
-| `wisprflow.folder-remove-meeting` | local | `plan_folder_remove_meeting` | `commit_folder_remove_meeting` |
-| `wisprflow.folder-add-series` | local | `plan_folder_add_series` | `commit_folder_add_series` |
-| `wisprflow.folder-remove-series` | local | `plan_folder_remove_series` | `commit_folder_remove_series` |
+| `wisprflow.folder-rename` | notify | `plan_folder_rename` | `commit_folder_rename` |
+| `wisprflow.folder-add-meeting` | notify | `plan_folder_add_meeting` | `commit_folder_add_meeting` |
+| `wisprflow.folder-remove-meeting` | notify | `plan_folder_remove_meeting` | `commit_folder_remove_meeting` |
+| `wisprflow.folder-add-series` | notify, irreversible | `plan_folder_add_series` | `commit_folder_add_series` |
+| `wisprflow.folder-remove-series` | notify, irreversible | `plan_folder_remove_series` | `commit_folder_remove_series` |
 
 ### Bus events
 
@@ -243,17 +264,16 @@ python3 -m venv .venv
 `npm run check` runs Biome, the brand guard, the type check, the bundle, the unit, host and fixture tests, the pack
 test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow at
 `master`: `check` runs the same steps, `docs` builds this site, `actionlint` lints every workflow and `install`
-installs the pushed commit in OpenCode 2.6.4. A `pack` job runs the packed tarball, a `docs` job proves the built site
+installs the pushed commit in OpenCode 2.6.7. A `pack` job runs the packed tarball, a `docs` job proves the built site
 carries its own faces, a `brand` job runs the brand guard, and a `repo-check` job runs the organisation's repository
 standard (decision 0058). The required `ci` job needs them all.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
 
 ## Release
 
-A release is an annotated tag `v<version>` on a `master` commit whose CI passed, cut with
-`npx plugin-kit release <version>`. The release workflow checks that the tag names the package version, packs the
-tarball, the conformance report and `SHA256SUMS`, and creates the GitHub Release. Nothing is published to npm; a
-consumer pins the tag. See [CHANGELOG.md](CHANGELOG.md).
+An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. The workflow checks that the tag
+names the package version, packs the tarball, the conformance report and `SHA256SUMS`, and creates the GitHub Release.
+Nothing is published to npm; a consumer pins the tag. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

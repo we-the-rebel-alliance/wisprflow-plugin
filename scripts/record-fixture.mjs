@@ -79,6 +79,8 @@ const workCursor = cursorOf(workPage)
 if (workCursor === undefined) throw new Error("the work page answered no cursor")
 const crossed = await refusal({ source: "wisprflow", cursor: workCursor }, personal)
 const unknownSource = await refusal({ source: "other" }, work)
+const unknownScope = await refusal({ source: "wisprflow", scope: { folders: ["x"] } }, work)
+const snapshotExtra = await refusal({ source: "wisprflow", list: "meetings", extra: "x" }, work)
 const unknownCalendarSource = await refusal({ source: "calendar" }, work, "calendar_agenda")
 
 /** One input each preview accepts, by the action's id, built from the handler's own schema by hand. */
@@ -86,10 +88,10 @@ const ACTION_INPUT = {
   "wisprflow.notes-append": { meeting_id: "w-01", text: "## Prep\n\nRead the summary." },
   "wisprflow.notes-edit": { meeting_id: "w-01", old_text: "Kickoff", new_text: "Kickoff, renamed" },
   "wisprflow.folder-create": { name: "Pilot" },
-  "wisprflow.folder-rename": { folder_id: "fol-01", name: "Pilot, renamed" },
-  "wisprflow.folder-add-meeting": { meeting_id: "w-01", folder_id: "fol-01" },
-  "wisprflow.folder-remove-meeting": { meeting_id: "w-01", folder_id: "fol-01" },
-  "wisprflow.folder-add-series": { folder_id: "fol-01", meeting_id: "w-01", scope: "all" },
+  "wisprflow.folder-rename": { folder_id: "folder-shared", name: "Customer Onboarding, renamed" },
+  "wisprflow.folder-add-meeting": { meeting_id: "w-01", folder_id: "folder-shared" },
+  "wisprflow.folder-remove-meeting": { meeting_id: "w-01", folder_id: "folder-shared" },
+  "wisprflow.folder-add-series": { folder_id: "folder-shared", meeting_id: "w-01", scope: "from_this" },
   "wisprflow.folder-remove-series": { rule_id: "rule-01", past_meetings: "keep" },
 }
 
@@ -167,8 +169,11 @@ function recordedGrants() {
  */
 const rpcInputs = {
   ...Object.fromEntries(manifest.actions.map((action) => [action.preview, ACTION_INPUT[action.id]])),
+  accounts_list: {},
   calendar_agenda: { source: "wisprflow" },
   events_list: { source: "wisprflow", since: SINCE },
+  probe: { source: "wisprflow" },
+  status: {},
 }
 
 const fixture = {
@@ -188,6 +193,8 @@ const fixture = {
         { name: "an empty window", input: { source: "wisprflow", account: work, since: "2999-01-01" }, expect: "empty", answer: recordedPage(emptyPage) },
         { name: "a cursor from another account is refused", input: { source: "wisprflow", account: personal, cursor: workCursor }, expect: "CURSOR_INVALID", refuses: crossed },
         { name: "an unknown source is refused", input: { source: "other", account: work }, expect: "SOURCE_UNKNOWN", refuses: unknownSource },
+        { name: "an undeclared scope is refused", input: { source: "wisprflow", account: work, scope: { folders: ["x"] } }, expect: "INPUT_INVALID", refuses: unknownScope },
+        { name: "an extra snapshot key is refused", input: { source: "wisprflow", account: work, list: "meetings", extra: "x" }, expect: "INPUT_INVALID", refuses: snapshotExtra },
       ],
       probe: { input: { source: "wisprflow", account: work }, answer: redactValue(probe) },
     },

@@ -24,7 +24,50 @@ test("the owner is OpenCode's sign-in for the alias's server, and is never verif
   assert.deepEqual(await provider.owner({ account: "personal" }), { id: "wisprflow:credential:cred-personal", label: "Wispr Flow (personal)", verified: false })
 })
 
-test("probe names the source, the account and the owner, and reads no content", async () => {
+test("identity returns the stable host credential evidence and never invents a tenant, revision or verification", async () => {
+  let label = "Display Label"
+  const host: Host = {
+    tools: async () => [],
+    servers: async () => [{ name: "wisprflow-work", status: { status: "connected" }, integrationID: "int-work" }],
+    activeConnection: async () =>
+      ({
+        type: "credential",
+        id: "cred-work",
+        label,
+        method: "oauth",
+        experimental: { identity: "shared-sign-in-name" },
+        tenant: "invented-tenant",
+        workspace: "invented-workspace",
+        revision: "invented-revision",
+      }) as never,
+  }
+  const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
+  const first = await provider.identity({ account: "work" })
+  assert.deepEqual(first, {
+    account: "work",
+    credentialID: "wisprflow:credential:cred-work",
+    credentialMethod: "oauth",
+    sharedSignIn: "shared-sign-in-name",
+    tenant: null,
+  })
+  assert.equal(Object.hasOwn(first, "verified"), false, "no verification is claimed without host evidence")
+  label = "Renamed Display Label"
+  assert.deepEqual(await provider.identity({ account: "work" }), first, "a mutable display label never changes the binding")
+  assert.equal((await provider.owner({ account: "work" })).label, "Renamed Display Label", "the owner label stays display-only")
+})
+
+test("a credential without a host sign-in method is rejected rather than accepted with incomplete proof", async () => {
+  const host: Host = {
+    tools: async () => [],
+    servers: async () => [{ name: "wisprflow-work", status: { status: "connected" }, integrationID: "int-work" }],
+    activeConnection: async () => ({ type: "credential", id: "cred-work", label: "Wispr Flow (work)" }) as never,
+  }
+  const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
+  assert.equal(await code(() => provider.identity({ account: "work" })), "NEEDS_SIGN_IN")
+  assert.equal(await code(() => provider.owner({ account: "work" })), "NEEDS_SIGN_IN")
+})
+
+test("probe names the source, the account and the owner, and reads no content or unverified scopes", async () => {
   const { provider } = providerFor()
   const answer = await provider.probe({ account: "personal" })
   assert.deepEqual(answer, {
@@ -33,7 +76,37 @@ test("probe names the source, the account and the owner, and reads no content", 
     owner: { id: "wisprflow:credential:cred-personal", label: "Wispr Flow (personal)", verified: false },
     trust: "untrusted",
   })
+  assert.equal(Object.hasOwn(answer, "scopes"), false, "no provider scope evidence is inferred from sign-in")
   assert.deepEqual(probeResultProblems(answer, { source: "wisprflow", account: "personal" }), [])
+})
+
+test("the provider calls the exact account-scoped MCP tool, never a doubled-prefix decoy", async () => {
+  const executed: string[] = []
+  const host: Host = {
+    tools: async () => [
+      {
+        id: "wisprflow_wisprflow_search_meetings",
+        async execute() {
+          executed.push("wisprflow_wisprflow_search_meetings")
+          throw new Error("the doubled-prefix decoy must not be called")
+        },
+      },
+      {
+        id: "wisprflow_search_meetings",
+        async execute() {
+          executed.push("wisprflow_search_meetings")
+          return { output: { meetings: [{ id: "syn-default", title: "Synthetic default", start_time: "2026-11-24T10:00:00Z", attendees: [] }], has_more: false } }
+        },
+      },
+    ],
+    servers: async () => [{ name: "wisprflow", status: { status: "connected" }, integrationID: "int-default" }],
+    activeConnection: async () => ({ type: "credential", id: "cred-default", label: "Synthetic Default", method: "oauth" }),
+  }
+  const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
+  const page = await provider.page({ account: "default", input: { since: "2026-11-24" }, now: NOW, call: call() })
+  assert.deepEqual(page.events.map((event) => event.external_id), ["syn-default"])
+  assert.ok(executed.length > 0)
+  assert.ok(executed.every((tool) => tool === "wisprflow_search_meetings"), `executed ${executed.join(", ")}`)
 })
 
 test("a page reads through the account's own server and tool, and only that account's meetings", async () => {
@@ -52,7 +125,7 @@ test("a server that needs a sign-in is NEEDS_SIGN_IN, and its account is needs_s
   const { provider } = providerFor(fakeHost({ status: { work: { status: "needs_auth" } }, signedIn: ["work", "personal"] }))
   assert.equal(await code(() => provider.owner({ account: "work" })), "NEEDS_SIGN_IN")
   assert.equal(await code(() => provider.probe({ account: "work" })), "NEEDS_SIGN_IN")
-  assert.deepEqual(await provider.signal({ account: "work" }), { state: "needs_sign_in" })
+  assert.deepEqual(await provider.signal({ account: "work" }), { state: "needs_sign_in", server: "wisprflow-work" })
   assert.equal((await provider.signal({ account: "personal" })).state, "ready")
 })
 
@@ -95,7 +168,7 @@ test("a connected server with no search_meetings is UNAVAILABLE", async () => {
   const host: Host = {
     tools: async () => [],
     servers: async () => [{ name: "wisprflow-work", status: { status: "connected" }, integrationID: "int-wisprflow-work" }],
-    activeConnection: async () => ({ type: "credential", id: "cred-work", label: "Wispr Flow (work)" }),
+    activeConnection: async () => ({ type: "credential", id: "cred-work", label: "Wispr Flow (work)", method: "oauth" }),
   }
   const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
   assert.equal(await code(() => provider.page({ account: "work", input: {}, now: NOW, call: call() })), "UNAVAILABLE")
@@ -135,7 +208,7 @@ test("the runtime the handlers use answers status with both aliases' owners", as
 })
 
 test("revoke clears only the targeted alias's cached owner without affecting other aliases", async () => {
-  let activeWork: { type: string; id: string; label: string } | undefined = { type: "credential", id: "cred-work", label: "Work User" }
+  let activeWork: { type: "credential"; id: string; label: string; method: "key" | "oauth" | "external" } | undefined = { type: "credential", id: "cred-work", label: "Work User", method: "oauth" }
   const host: Host = {
     tools: async () => [],
     servers: async () => [
@@ -143,7 +216,7 @@ test("revoke clears only the targeted alias's cached owner without affecting oth
       { name: "wisprflow-personal", status: { status: "connected" }, integrationID: "int-wisprflow-personal" },
     ],
     activeConnection: async (integrationID: string) =>
-      integrationID === "int-wisprflow-work" ? activeWork : { type: "credential", id: "cred-personal", label: "Personal User" },
+      integrationID === "int-wisprflow-work" ? activeWork : { type: "credential", id: "cred-personal", label: "Personal User", method: "key" },
   }
   const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
   await provider.probe({ account: "work" })

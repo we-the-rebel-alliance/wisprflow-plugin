@@ -282,6 +282,7 @@ function toEvent(meeting: MeetingFacts, account: string): SourceEvent {
     text: meeting.summary ?? "",
     url: meeting.url ?? null,
     labels: [...(meeting.shared ? ["shared"] : []), ...(meeting.transcript ? ["transcript"] : [])],
+    ids: { meetingId: meeting.id },
   })
 }
 
@@ -445,8 +446,13 @@ export interface MeetingsList {
 function snapshotInput(input: Record<string, unknown>) {
   if (input.source !== undefined && input.source !== SOURCE) refuse("SOURCE_UNKNOWN", "This plugin lists one source, wisprflow", 'Leave source out, or pass "wisprflow".')
   if (input.list !== undefined && input.list !== "meetings") refuse("INPUT_INVALID", "The list snapshot takes list: meetings, and nothing else", 'Pass list "meetings" with source "wisprflow".')
-  for (const key of ["cursor", "since", "limit", "scope"]) {
-    if (input[key] !== undefined) refuse("INPUT_INVALID", `The meetings list does not take ${key}`, "Pass source and list only; read the events source for a cursor or a scope.")
+  const extra = Object.keys(input).filter((key) => key !== "source" && key !== "list")
+  if (extra.length > 0) {
+    refuse(
+      "INPUT_INVALID",
+      `The meetings list does not take ${extra.join(", ")}`,
+      "Pass source and list only; read the events source for a cursor, a time or a scope.",
+    )
   }
 }
 

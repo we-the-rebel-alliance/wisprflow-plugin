@@ -4,9 +4,10 @@
 
 Wispr Flow for OpenCode is for people and teams whose meetings Wispr Flow's Notetaker records. It reads the signed-in
 person's meetings as contract events for automations, reports who is signed in, and passes Wispr Flow's 26 MCP tools
-through to the agent: transcripts, summaries, Scratchpad notes, folders, calendar events and contact details. Each
-account alias is its own Wispr Flow MCP server, so two accounts never share an OAuth session, a permission rule or a
-cursor.
+through to the agent: transcripts, summaries, Scratchpad notes, folders, calendar events and contact details. For the
+eight raw MCP write and delete tools, the vendor's own tool asks every time and the action shows more before you decide
+(`read-only` still refuses them); the eight typed preview-and-commit actions are the journaled writes. Each account alias
+is its own Wispr Flow MCP server, so two accounts never share an OAuth session, a permission rule or a cursor.
 
 ## Start here
 
@@ -39,7 +40,8 @@ flowchart LR
 ```
 
 OpenCode owns the transport, the sign-in and the permission rule. Wispr Flow owns the tool inputs and results. The
-plugin declares the account, maps the answer and returns a page with a cursor; it stores nothing.
+plugin declares the account, maps the answer and returns a page with a cursor. Action previews and results are kept
+locally by `register` in `opencode/plugin-data/wisprflow/execution.sqlite` (see [Security](reference/security.md)).
 
 ## Help
 

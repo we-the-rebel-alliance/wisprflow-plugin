@@ -39,7 +39,8 @@ export const ACCOUNTS_SCHEMA: JsonSchema = {
 /** `accounts_list`: list every configured alias with its non-secret label and active state. */
 export function accountsHandler(runtime: HandlerRuntime): MethodHandler {
   return {
-    description: "List every configured Wispr Flow account alias with its server, non-secret sign-in label and whether its sign-in is active.",
+    description:
+      "List every configured Wispr Flow account alias with its MCP server, non-secret sign-in label and active state; takes no input. Use to pick a Wispr Flow alias, not Granola, Plaud or GWS Calendar.",
     input: EMPTY,
     output: ACCOUNTS_SCHEMA,
     async run(input) {

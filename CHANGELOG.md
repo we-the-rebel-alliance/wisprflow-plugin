@@ -1,8 +1,44 @@
 # Changelog
 
-- Unreleased: `plugin-contract` moves to the prerelease tag `v0.0.0-beta`, commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570`, over `git+https://`. The two pin assertions now accept a prerelease
-  suffix, so the tag the manifest names and the commit the lockfile resolves stay checked.
+## 0.0.0-beta (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
+
+Beta release for OpenCode 2.6.7.
+
+- **Host baseline bump.** The supported OpenCode version moved from `2.6.6` to `2.6.7`; `tested` remains empty pending
+  stock binary verification.
+- **Manifest v2 and host.** `capabilities.version` is 2, the supported host is `2.6.7`, and `@opencode/plugin`, `@opencode/sdk` and `@opencode/client` are pinned to exact `2.6.7` with integrity digests. Another release starts and is reported as untested; `allowUntestedHost` has no effect.
+- **Source metadata.** All three sources are private; the two meeting sources declare category `meeting` and the calendar
+  source `calendar`. No scope filter is invented: reads are whole-source and reject an undeclared `scope`, and no source
+  claims an unverified `identityService`.
+- **Action metadata and confirmation.** All eight actions carry titles, descriptions, effects and explicit
+  reversibility. Notes and folder creation are `local`; folder rename and the four folder-filing actions are `notify`.
+  Adding or removing one meeting is not reversible (whoever already read a meeting in a shared folder has read it), and
+  removing from an external-company folder works without `confirm_external`. Series add and remove
+  are `notify` and `irreversible` because a later add cannot restore the previous rule or meetings. Non-local folder
+  commits carry method `effect: ask`; the eight raw MCP write and delete tools carry `effect: ask` so the vendor's own
+  tool asks every time and the action shows more before you decide (`read-only` still refuses them, and a commit asks at most once). Folder-adding tools are class `share` and remove/stop tools
+  class `delete`. Previews require complete folder and rule facts, stable recipient ids rather than display-name
+  fallbacks, refuse unavailable, malformed or overlong targets instead of truncating labels or confirmation lines,
+  disclose the exact notes text, folder name, owner, complete recipient audience and series consequences (including
+  `starts_from` for `remove_added`, which requires the exact `rule_id`). Previews capture the stable host credential
+  evidence from OpenCode 2.6.6's connection shape (credential id, method and shared sign-in when present; the host
+  supplies no revision or tenant, so none is claimed and tenant is null, and the mutable display label is not binding)
+  plus the target facts for a commit recheck of the same account, name, owner, full canonical membership and series
+  start; stale, unknown, recipient-rename or same-count membership swaps and re-sign drift are refused, including for
+  create and note writes, after awaited reads and after host tool resolution before dispatch. Commit answers preserve
+  provider scope, `incomplete_reason`, counts and partial outcomes; a failed write is uncertain and is never retried
+  automatically. Adding to an external-company folder needs `confirm_external: true` in the preview.
+- **Status and sign-in.** `status` names each alias's MCP server and active credential entry. The presentation sidecar
+  records the host-owned sign-in copy without inventing a provider scope dictionary, and the screen fixtures cover
+  neutral and two alternate brands, requested versus verified scopes, and wrong-account refusal.
+- **Tool descriptions, skills and docs.** Every tool description is one line of at most 300 characters with its exact
+  inputs and routing boundaries, and the namespace summary is at most 400 characters. The two skills state the exact
+  pass-through tool inputs they use and route other meeting and calendar data to the matching plugin. The README, docs
+  and changelog match the current code, manifest and beta tag grammar.
+- **Clean-up.** Removed the unused account-context assertion, stale reversibility claims in handler comments and an
+  obsolete calendar test setup; added guards for the description and namespace budgets.
 
 ## 0.0.14 (2026-12-21)
 

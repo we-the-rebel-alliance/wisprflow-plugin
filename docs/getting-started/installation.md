@@ -2,26 +2,26 @@
 
 ## Before you start
 
-- OpenCode `>=2.5.1 <2.7.0`. The plugin is tested on 2.6.4; another release is refused with `HOST_UNTESTED`.
+- OpenCode `2.6.7`. Another release starts and reports untested status.
 - Node.js 24, which OpenCode runs on.
 - A Wispr Flow account that can sign in to Wispr Flow's MCP server.
 
 ## Install
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.14
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta
 ```
 
 Or add the package to `opencode.json(c)`:
 
 ```json
 {
-  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.14" }]
+  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta" }]
 }
 ```
 
-Install from a release tag. There is no `master` install: the tag carries the committed `dist/index.js` and the
-contract it was built with.
+Install from the reviewed beta tag when it is published. There is no `master` install: the tag carries the committed
+`dist/index.js` and the contract it was built with.
 
 ## Sign in
 
@@ -38,7 +38,7 @@ session and Wispr Flow's server holds the credentials.
 
 `status` reports the plugin and every alias as `ready`, `needs_sign_in` or `error`. It takes no account.
 
-`probe` names the signed-in credential of one alias and takes an optional `account`:
+`probe` names the signed-in credential of one alias and takes optional `account` and `source`:
 
 ```json
 { "account": "default" }
