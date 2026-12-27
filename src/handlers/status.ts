@@ -31,13 +31,17 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
       const failure = perAlias.find(([, signal]) => signal.state === "error")
       if (failure !== undefined) {
         const reason = failure[1].reason === undefined ? "no reason given" : redactReason(failure[1].reason)
-        problems.push(`the ${failure[0]} account is in error: ${reason}`)
+        const next = reason === "the server is still connecting" ? ". Ask again in a few seconds." : ""
+        problems.push(`the ${failure[0]} account is in error: ${reason}${next}`)
       }
       const accounts = accountStatuses(runtime.accounts, signals)
-      accountEvents.record(accounts, {
-        traceparent: call.traceparent,
-        ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
-      })
+      accountEvents.record(
+        accounts.filter((entry) => entry.reason !== "the server is still connecting"),
+        {
+          traceparent: call.traceparent,
+          ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+        },
+      )
       return statusAnswer({
         manifest: runtime.manifest,
         version: runtime.version,

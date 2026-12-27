@@ -1,5 +1,7 @@
 // The provider client against a synthetic host: one server and one sign-in per alias, the vendor tool each alias reads
 // through, and the contract error the host's states map to.
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { SourceError, probeResultProblems } from "@we-the-rebel-alliance/plugin-contract/events"
@@ -131,11 +133,35 @@ test("a server that needs a sign-in is NEEDS_SIGN_IN, and its account is needs_s
 
 test("a pending server is UNAVAILABLE, and status says error instead of ready", async () => {
   const { provider } = providerFor(fakeHost({ status: { work: { status: "pending" } }, signedIn: ["work", "personal"] }))
-  assert.equal(await code(() => provider.owner({ account: "work" })), "UNAVAILABLE")
+  await assert.rejects(
+    () => provider.owner({ account: "work" }),
+    /UNAVAILABLE: the wisprflow-work MCP server is still connecting\. Next step: Ask again in a few seconds\./,
+  )
   const signal = await provider.signal({ account: "work" })
   assert.equal(signal.state, "error")
-  assert.match(String(signal.reason), /still connecting/i)
+  assert.equal(signal.reason, "the server is still connecting")
   assert.equal((await provider.signal({ account: "personal" })).state, "ready")
+})
+
+test("needs_auth names /mcps and opencode mcp auth, and src never sends a person to /connect", async () => {
+  const { provider } = providerFor(fakeHost({ status: { work: { status: "needs_auth" } }, signedIn: ["personal"] }))
+  await assert.rejects(
+    () => provider.owner({ account: "work" }),
+    /NEEDS_SIGN_IN: the wisprflow-work MCP server needs a sign-in\. Next step: Open \/mcps, choose wisprflow-work and sign in, or run: opencode mcp auth wisprflow-work/,
+  )
+  const walk = (dir: string): string[] => {
+    const out: string[] = []
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) out.push(...walk(full))
+      else if (entry.name.endsWith(".ts")) out.push(full)
+    }
+    return out
+  }
+  for (const file of walk(join(process.cwd(), "src"))) {
+    const text = readFileSync(file, "utf8").replaceAll("https://api.wisprflow.ai/connect/mcp", "")
+    assert.equal(text.includes("/connect"), false, `${file} must not point to /connect`)
+  }
 })
 
 test("a failed server is UNAVAILABLE with a redacted reason, and status says error", async () => {

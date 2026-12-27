@@ -136,7 +136,7 @@ export interface Provider {
 }
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const SIGN_IN = (name: string) => `Run /connect and sign the ${name} MCP server in, then try again.`
+const SIGN_IN = (name: string) => `Open /mcps, choose ${name} and sign in, or run: opencode mcp auth ${name}`
 const SERVER_UP = "Restart OpenCode; if the server stays missing, read the plugin's status for its next step."
 
 /** One non-empty line for an owner's label: control characters become spaces, and it is cut to the contract's 200. */
@@ -168,7 +168,7 @@ async function serverFor(host: Host, name: string, retry: string): Promise<Serve
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` })
   }
   if (server.status.status !== "connected") {
-    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." })
+    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Ask again in a few seconds." })
   }
   return server
 }
@@ -343,7 +343,9 @@ export function createProvider(options: { readonly plugin: string; readonly pack
         }
       } catch (error) {
         if (error instanceof SourceError && error.code === "NEEDS_SIGN_IN") return { state: "needs_sign_in", server: name }
-        return { state: "error", server: name, reason: redactReason(reasonOf(error)) }
+        const raw = reasonOf(error)
+        if (/is still connecting/i.test(raw)) return { state: "error", server: name, reason: "the server is still connecting" }
+        return { state: "error", server: name, reason: redactReason(raw) }
       }
     },
 

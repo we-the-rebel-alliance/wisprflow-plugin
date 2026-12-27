@@ -14,7 +14,7 @@ import { ACCOUNTS_SCHEMA } from "../../src/handlers/accounts.ts"
 import { handlersFor } from "../../src/handlers/index.ts"
 import type { HandlerRuntime } from "../../src/handlers/index.ts"
 import { manifest, packageName, version } from "../../src/manifest.ts"
-import { createProvider } from "../../src/provider/client.ts"
+import { createProvider, type ServerStatus } from "../../src/provider/client.ts"
 import { DATA_HOME } from "../support/data-home.ts"
 import { NOW } from "../support/fake.ts"
 import { callFor, fakeHost, run, runtimeFor } from "../support/handlers.ts"
@@ -52,7 +52,7 @@ function codeOf(action: () => Promise<unknown>): Promise<string | undefined> {
 test("status names the plugin, its host, both accounts and no unguarded agent", async () => {
   const answer = (await run(runtime, "status", {})) as Record<string, unknown>
   assert.equal(answer.name, "wisprflow")
-  assert.equal(answer.version, "0.0.0-beta.1")
+  assert.equal(answer.version, "0.0.0-beta.2")
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
   assert.deepEqual(answer.host, {
@@ -145,10 +145,35 @@ test("status writes needs_sign_in for an account that never signed in, from the 
     .slice(before)
   assert.ok(written.length > 0, "the run wrote its account events")
   for (const event of written) {
-    assert.equal(event.source, "plugin://wisprflow/0.0.0-beta.1")
+    assert.equal(event.source, "plugin://wisprflow/0.0.0-beta.2")
     assert.equal(event.traceparent, callFor("work").traceparent, "an account event does not continue the call's trace")
     assert.deepEqual(Object.keys(event.data).sort(), ["account", "state"], "an event carries the alias and the state, and no provider text")
   }
+})
+
+test("a server that reconnects writes no second sign-in, and a sign-out after it is still written", async () => {
+  const signedIn = ["work"]
+  const states: Record<string, ServerStatus> = { personal: { status: "disabled" } }
+  const status = statusHandlerOf(runtimeFor(fakeHost({ signedIn, status: states })))
+  const before = accountEvents().length
+  for (const next of ["connected", "pending", "connected", "pending"] as const) {
+    states.work = { status: next }
+    await status.run({}, callFor("work"))
+  }
+  signedIn.pop()
+  states.work = { status: "needs_auth" }
+  await status.run({}, callFor("work"))
+  assert.deepEqual(accountEvents().slice(before), ["account.signed_in@1 work ready", "account.signed_out@1 work needs_sign_in"])
+})
+
+test("status reports a pending server as still connecting and writes no account event", async () => {
+  const status = statusHandlerOf(runtimeFor(fakeHost({ status: { work: { status: "pending" }, personal: { status: "pending" } }, signedIn: [] })))
+  const before = accountEvents().length
+  const answer = (await status.run({}, callFor("work"))) as { state: string; nextStep: string | null; accounts: { alias: string; state: string; reason?: string }[] }
+  assert.equal(answer.state, "error")
+  assert.equal(answer.nextStep, "the work account is in error: the server is still connecting. Ask again in a few seconds.")
+  assert.ok(answer.accounts.every((entry) => entry.state === "error" && entry.reason === "the server is still connecting"))
+  assert.equal(accountEvents().length, before, "a pending server writes no account event")
 })
 
 test("probe answers the account's owner and no content", async () => {

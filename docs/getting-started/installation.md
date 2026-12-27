@@ -9,14 +9,14 @@
 ## Install
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.2
 ```
 
 Or add the package to `opencode.json(c)`:
 
 ```json
 {
-  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.1" }]
+  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.2" }]
 }
 ```
 
@@ -31,7 +31,7 @@ One account is the MCP server `wisprflow`:
 opencode mcp auth wisprflow
 ```
 
-`/connect` lists the same server. The plugin never asks for a password or an API key; OpenCode holds the OAuth
+In OpenCode's terminal app, `/mcps` lists the same server. The plugin never asks for a password or an API key; OpenCode holds the OAuth
 session and Wispr Flow's server holds the credentials.
 
 ## Check it

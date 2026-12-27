@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/wisprflow-plugin 0.0.0-beta.1. Built by scripts/bundle.mjs; do not edit.
+// @we-the-rebel-alliance/wisprflow-plugin 0.0.0-beta.2. Built by scripts/bundle.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -28877,7 +28877,7 @@ async function upcomingMeetings(search, account, now) {
 // src/provider/client.ts
 var MCP_URL = "https://api.wisprflow.ai/connect/mcp";
 var reasonOf3 = (error2) => error2 instanceof Error ? error2.message : String(error2);
-var SIGN_IN = (name) => `Run /connect and sign the ${name} MCP server in, then try again.`;
+var SIGN_IN = (name) => `Open /mcps, choose ${name} and sign in, or run: opencode mcp auth ${name}`;
 var SERVER_UP = "Restart OpenCode; if the server stays missing, read the plugin's status for its next step.";
 function labelOf(value) {
   const clean2 = (value ?? "").replace(new RegExp("\\p{Cc}+", "gu"), " ").replace(/\s+/g, " ").trim();
@@ -28902,7 +28902,7 @@ async function serverFor(host2, name, retry) {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` });
   }
   if (server.status.status !== "connected") {
-    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Call again in a few seconds." });
+    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Ask again in a few seconds." });
   }
   return server;
 }
@@ -29041,7 +29041,9 @@ function createProvider(options) {
         };
       } catch (error2) {
         if (error2 instanceof SourceError && error2.code === "NEEDS_SIGN_IN") return { state: "needs_sign_in", server: name };
-        return { state: "error", server: name, reason: redactReason(reasonOf3(error2)) };
+        const raw = reasonOf3(error2);
+        if (/is still connecting/i.test(raw)) return { state: "error", server: name, reason: "the server is still connecting" };
+        return { state: "error", server: name, reason: redactReason(raw) };
       }
     },
     async identity({ account }) {
@@ -30989,13 +30991,17 @@ function statusHandler(runtime) {
       const failure4 = perAlias.find(([, signal]) => signal.state === "error");
       if (failure4 !== void 0) {
         const reason = failure4[1].reason === void 0 ? "no reason given" : redactReason(failure4[1].reason);
-        problems.push(`the ${failure4[0]} account is in error: ${reason}`);
+        const next = reason === "the server is still connecting" ? ". Ask again in a few seconds." : "";
+        problems.push(`the ${failure4[0]} account is in error: ${reason}${next}`);
       }
       const accounts = accountStatuses(runtime.accounts, signals);
-      accountEvents.record(accounts, {
-        traceparent: call.traceparent,
-        ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate }
-      });
+      accountEvents.record(
+        accounts.filter((entry) => entry.reason !== "the server is still connecting"),
+        {
+          traceparent: call.traceparent,
+          ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate }
+        }
+      );
       return statusAnswer({
         manifest: runtime.manifest,
         version: runtime.version,
