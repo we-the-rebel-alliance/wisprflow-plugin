@@ -196,7 +196,7 @@ test("the vendor URL is named once, and no account name is part of it", () => {
   assert.equal(MCP_URL, "https://api.wisprflow.ai/connect/mcp")
 })
 
-test("options.oauth accepts redirectUri and optional clientId but forwards only redirect_uri for DCR with no secret or port", async () => {
+test("options.oauth forwards client_id and redirect_uri when both are passed, redirect_uri alone otherwise, and {} when absent with no secret or port", async () => {
   const dcr = context()
   const dcrReg = await registerMcpAccounts(dcr.fake, manifest, {
     accounts: { work: {} },
@@ -221,11 +221,23 @@ test("options.oauth accepts redirectUri and optional clientId but forwards only 
   assert.deepEqual(bothServer, {
     type: "remote",
     url: MCP_URL,
-    oauth: { redirect_uri: "https://app.example.test/connected" },
+    oauth: {
+      client_id: "https://app.example.test/oauth/client.json",
+      redirect_uri: "https://app.example.test/connected",
+    },
   })
-  assert.ok(bothServer !== undefined)
-  assert.equal("client_id" in (bothServer.oauth as Record<string, unknown>), false)
   await bothReg.dispose()
+
+  const absent = context()
+  const absentReg = await registerMcpAccounts(absent.fake, manifest, {
+    accounts: { work: {} },
+  })
+  assert.deepEqual(absent.servers.get("wisprflow-work"), {
+    type: "remote",
+    url: MCP_URL,
+    oauth: {},
+  })
+  await absentReg.dispose()
 
   const badSecret = context()
   const secretKey = ["client", "secret"].join("_")

@@ -81,8 +81,8 @@ export async function registerMcpAccounts(
   if (!oauthChecked.ok) {
     throw new Error(`OPTIONS_INVALID: ${oauthChecked.problems.join("; ")}. Next step: fix options.oauth.`)
   }
-  const oauth =
-    oauthChecked.value === undefined ? {} : openCodeOAuthConfig({ redirectUri: oauthChecked.value.redirectUri })
+  // Forward the validated oauth options (including clientId when provided) so providers read client metadata from the document.
+  const oauth = oauthChecked.value === undefined ? {} : openCodeOAuthConfig(oauthChecked.value)
 
   const manager = createDynamicAccountsManager(context, {
     manifest,
