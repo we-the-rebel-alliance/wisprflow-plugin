@@ -6,7 +6,7 @@ This path starts from nothing and ends with the agent reading one meeting and on
 ## 1. Install and sign in
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.5
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.6
 opencode mcp auth wisprflow
 ```
 
@@ -74,7 +74,7 @@ Add an alias, then sign in to its own server:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.5",
+      "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.6",
       "options": { "accounts": { "work": {}, "personal": {} } }
     }
   ]

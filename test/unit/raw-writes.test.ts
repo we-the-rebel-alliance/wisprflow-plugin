@@ -40,7 +40,7 @@ interface EvaluateEvent {
 
 async function hookHost(): Promise<{ evaluate: (event: EvaluateEvent) => void | Promise<void>; dispose: () => Promise<void> }> {
   const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
-  let evaluate: ((event: EvaluateEvent) => void | Promise<void>) | undefined
+  const evaluators: ((event: EvaluateEvent) => void | Promise<void>)[] = []
   const context = {
     options: { access: "all", accounts: { work: {}, personal: {} } },
     agent: {
@@ -74,8 +74,13 @@ async function hookHost(): Promise<{ evaluate: (event: EvaluateEvent) => void | 
     },
     permission: {
       async hook(name: string, callback: (event: EvaluateEvent) => void | Promise<void>) {
-        if (name === "evaluate") evaluate = callback
-        return { dispose: async () => {} }
+        if (name === "evaluate") evaluators.push(callback)
+        return {
+          dispose: async () => {
+            const index = evaluators.indexOf(callback)
+            if (index !== -1) evaluators.splice(index, 1)
+          },
+        }
       },
       async assert() {},
       async list() {
@@ -91,7 +96,10 @@ async function hookHost(): Promise<{ evaluate: (event: EvaluateEvent) => void | 
   } as unknown as RegisterContext
   const allowance = allowanceFor(["work", "personal"])
   const registration = await register(context, manifest, handlersFor(runtimeFor()), { mcpGuard: allowance })
-  assert.ok(evaluate !== undefined, "the shared guard installs one evaluate hook")
+  assert.ok(evaluators.length >= 1, "the shared guard installs at least one evaluate hook")
+  const evaluate = async (event: EvaluateEvent): Promise<void> => {
+    for (const callback of evaluators) await callback(event)
+  }
   return { evaluate, dispose: registration.dispose }
 }
 
