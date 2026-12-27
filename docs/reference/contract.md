@@ -33,7 +33,7 @@ OpenCode plugin for Wispr Flow: three sources to read and eight preview-then-com
 
 ## Publishes
 
-`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.0-beta.3` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `release.yml`, which checks that the tag names the package version, packs the release files, writes `SHA256SUMS` with
 each file's bare name, verifies it with `sha256sum -c SHA256SUMS`, and creates the GitHub Release. The Release carries
 three files:
@@ -44,7 +44,7 @@ three files:
 | `conformance.json` | the plugin-kit conformance report, on plugin-contract v0 |
 | `SHA256SUMS` | the SHA-256 digest of the tarball and the report |
 
-A consumer pins the beta tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.2`, and
+A consumer pins the beta tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.3`, and
 installs it with `opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at
 `capabilities.version` 2 on plugin-contract v0, under the RPC id `wisprflow` and the tool namespace `wisprflow`, with
 three sources (`wisprflow.meetings`, `wisprflow.meetings.list` and `wisprflow.calendar`), eight preview-then-commit
@@ -54,7 +54,7 @@ actions and one bus event, `changed`. Nothing is published to npm; the docs site
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.2 | the tag in `package.json`, and commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd` in `package-lock.json` |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.3 | the tag in `package.json`, and commit `adf52f959f68bab604d8a28c457f7d60a1517986` in `package-lock.json` |
 | OpenCode's plugin API and SDK 2.6.7 | the version and `sha512` integrity in `package-lock.json`; the exact supported host is `2.6.7`, with `tested` empty pending stock binary verification |
 | Wispr Flow's MCP server | `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin |
 

@@ -61,7 +61,7 @@ interface Job {
 /** The organisation's reusable workflows, and the refs this repository calls them at. */
 const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows"
 const CI_REF = "master"
-const RELEASE_PIN = "df619fa03ec7fcd69cf0c415170edc204c6418b9"
+const RELEASE_PIN = "676c58ee37ae4d3661ffca68150f37bfe84adabc"
 
 function headings(markdown: string): string[] {
   return [...markdown.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]?.trim() ?? "")
