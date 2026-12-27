@@ -65,7 +65,7 @@ else.
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
   its vendor's API or MCP server. This repository is Wispr Flow's meetings, calendar agenda and its eight typed writes
   alone.
-- **Publishes:** the beta release `v0.0.0-beta.1` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
+- **Publishes:** the beta release `v0.0.0-beta.2` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
   `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
   plugin-contract v0. Nothing is published to npm.
@@ -125,9 +125,11 @@ The host chooses an available account method and verifies the selected account a
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.2
 opencode mcp auth wisprflow
 ```
+
+In OpenCode's terminal app you can also open `/mcps`, choose `wisprflow` and sign in. In an app that has no `/mcps`, open its list of MCP servers in the settings and sign in there.
 
 Ask the agent to list your latest meetings, or call `status` to see every alias. OpenCode `2.6.7` is the supported
 beta target with `tested` empty pending release qualification; other versions start and report untested status,

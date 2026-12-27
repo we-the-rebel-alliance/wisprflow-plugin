@@ -8,7 +8,7 @@ complete list. This page says what to do about each one.
 
 | Code | What to do |
 |---|---|
-| `NEEDS_SIGN_IN` | Sign in to that alias: `/connect`, or `opencode mcp auth wisprflow` and `opencode mcp auth wisprflow-<alias>`. |
+| `NEEDS_SIGN_IN` | Sign in to that alias: open `/mcps` and choose it, or run `opencode mcp auth wisprflow` / `opencode mcp auth wisprflow-<alias>`. |
 | `SCOPE_MISSING` | Confirm the scope OpenCode asks for. The plugin requests no scope of its own. |
 | `ACCOUNT_REQUIRED` | Pass `account`, one of the aliases `status` lists. |
 | `ACCOUNT_UNKNOWN` | The alias is not configured. Add it under `accounts` and sign in to its server. |
