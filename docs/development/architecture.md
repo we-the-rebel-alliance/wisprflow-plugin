@@ -70,7 +70,7 @@ contract's own modules:
 - `makeEvent` normalises an event and computes its hash;
 - `encodeBoundCursor` / `decodeBoundCursor` bind a cursor to the plugin, source and account;
 - `screenEvents` refuses a meeting whose title or summary holds a secret;
-- `fitPage` keeps a page inside the source's 64 KB;
+- `fitPage` keeps a page inside the source's 256 KB;
 - `eventsListResult` builds the page and its `gap`, `refused` and `asOf` fields.
 
 A read walks the window a week at a time, splits a capped window in two, and answers a `window-truncated` gap only for a

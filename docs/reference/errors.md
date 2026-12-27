@@ -23,7 +23,7 @@ complete list. This page says what to do about each one.
 | `RATE_LIMITED` | Wait a minute, then retry with fewer, narrower calls. |
 | `BUDGET_EXCEEDED` | Raise the person's budget for the source, or read a smaller window. |
 | `SOURCE_DISABLED` | Turn the source back on for the person. |
-| `TOO_LARGE` | Read a smaller window; the source's `maxBytes` is 65536. For a folder preview whose complete audience or confirmation cannot fit the disclosure limits without truncation, use the Wispr Flow app or reduce what must be disclosed. |
+| `TOO_LARGE` | Read a smaller window; `wisprflow.meetings` allows 262144 bytes and snapshot sources allow 65536 bytes. For a folder preview whose complete audience or confirmation cannot fit the disclosure limits without truncation, use the Wispr Flow app or reduce what must be disclosed. |
 | `UNAVAILABLE` | For a read, retry once then call `status`; the vendor's MCP server may be unreachable or the answer unreadable as a whole. For a write commit, do not retry automatically: its outcome may be uncertain; read the provider state, tell the person what is known and preview again only if they ask. |
 
 ## Input, host and permissions

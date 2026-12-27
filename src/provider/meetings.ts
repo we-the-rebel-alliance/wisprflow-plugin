@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto"
 import { decodeBoundCursor, encodeBoundCursor, type CursorBinding } from "@we-the-rebel-alliance/plugin-contract/cursor"
 import {
+  EVENT_LIMITS,
   eventsListResult,
   fitPage,
   makeEvent,
@@ -39,8 +40,10 @@ import {
 
 /** The source's name, as `events_list` takes it and every event names it. */
 export const SOURCE = "wisprflow"
-/** The most bytes of JSON one page holds: the source's `maxBytes`. */
-export const MAX_BYTES = 65_536
+/** The most bytes of JSON one events page holds: the `wisprflow.meetings` source's `maxBytes`. */
+export const MAX_BYTES = 262_144
+/** The most bytes of JSON one list snapshot holds: the `wisprflow.meetings.list` source's `maxBytes`. */
+const SNAPSHOT_MAX_BYTES = 65_536
 
 /** A meeting is listed once it started this long ago. */
 export const SETTLE_MS = 2 * 3_600_000
@@ -266,7 +269,58 @@ const actorID = (attendee: Attendee) => {
   return `name:${encodeURIComponent((attendee.name ?? "").replace(/\s+/g, " "))}`
 }
 
+/** The most characters in `text` or one `sections[]` item, matching the contract's event limits. */
+const SUMMARY_CHUNK = EVENT_LIMITS.text
+/** The earliest offset at which a summary split prefers a newline or whitespace boundary. */
+const SUMMARY_MIN_BREAK = 3_000
+
+/** Remove NUL bytes before splitting or screening summaries, matching the contract event cleaner. */
+const cleanSummary = (summary: string | undefined) => (summary ?? "").replaceAll("\0", "")
+
+/** Avoid cutting a UTF-16 surrogate pair in half at `max`. */
+function safeCut(value: string, max: number): number {
+  if (max <= 0) return 0
+  if (value.length <= max) return value.length
+  const code = value.charCodeAt(max - 1)
+  return code >= 0xd800 && code <= 0xdbff ? max - 1 : max
+}
+
+/** Pick a clean cut point inside [0, max], preferring a newline or whitespace at or past SUMMARY_MIN_BREAK. */
+function summaryBreak(value: string, max: number): number {
+  if (value.length <= max) return value.length
+  const slice = value.slice(0, max)
+  const newline = slice.lastIndexOf("\n")
+  if (newline >= SUMMARY_MIN_BREAK) return newline + 1
+  const space = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("\t"), slice.lastIndexOf("\r"))
+  if (space >= SUMMARY_MIN_BREAK) return space + 1
+  return safeCut(value, max)
+}
+
+/** Split a meeting summary across `text` and `sections[]` when it exceeds the contract's 4,096-character `text` limit. */
+function splitSummary(summary: string | undefined): { readonly text: string; readonly sections?: readonly { readonly heading: string; readonly text: string }[] } {
+  const cleaned = cleanSummary(summary)
+  if (cleaned.length <= SUMMARY_CHUNK) return { text: cleaned }
+  const firstEnd = summaryBreak(cleaned, SUMMARY_CHUNK)
+  const text = cleaned.slice(0, firstEnd)
+  const sections: { heading: string; text: string }[] = []
+  let offset = firstEnd
+  while (offset < cleaned.length && sections.length < EVENT_LIMITS.sections) {
+    const rest = cleaned.slice(offset)
+    const end =
+      sections.length === EVENT_LIMITS.sections - 1
+        ? rest.length <= SUMMARY_CHUNK
+          ? rest.length
+          : safeCut(rest, SUMMARY_CHUNK)
+        : summaryBreak(rest, SUMMARY_CHUNK)
+    const chunk = rest.slice(0, end)
+    if (chunk.length > 0) sections.push({ heading: `Summary (part ${sections.length + 2})`, text: chunk })
+    offset += end
+  }
+  return sections.length === 0 ? { text } : { text, sections }
+}
+
 function toEvent(meeting: MeetingFacts, account: string): SourceEvent {
+  const { text, sections } = splitSummary(meeting.summary)
   return makeEvent({
     source: SOURCE,
     account,
@@ -279,7 +333,8 @@ function toEvent(meeting: MeetingFacts, account: string): SourceEvent {
       ...meeting.attendees.map((attendee) => ({ role: "attendee", id: actorID(attendee), ...(attendee.name ? { name: attendee.name } : {}) })),
     ],
     title: meeting.title,
-    text: meeting.summary ?? "",
+    text,
+    ...(sections === undefined ? {} : { sections }),
     url: meeting.url ?? null,
     labels: [...(meeting.shared ? ["shared"] : []), ...(meeting.transcript ? ["transcript"] : [])],
     ids: { meetingId: meeting.id },
@@ -349,10 +404,26 @@ export async function listEvents(search: Search, owner: EventsOwner, account: st
   const candidates = before(stop)
   const chosen = candidates.slice(0, request.limit)
   // A meeting whose title or summary holds a secret is refused for good; the rest fill the page up to its size.
-  const screened = screenEvents(chosen.map((meeting) => toEvent(meeting, account)))
+  // Screen the full cleaned summary too, so secrets in overflow `sections[]` or straddling the split boundary are refused.
+  const index = new Map(chosen.map((meeting, position) => [meeting.id, position]))
+  const summaryById = new Map(chosen.map((meeting) => [meeting.id, cleanSummary(meeting.summary)]))
+  const rawScreened = screenEvents(chosen.map((meeting) => toEvent(meeting, account)))
+  const overflowRefused: { external_id: string; reason: "secret"; detail: string }[] = []
+  const keptEvents = rawScreened.events.filter((event) => {
+    const cleaned = summaryById.get(event.external_id) ?? ""
+    if (cleaned.length <= SUMMARY_CHUNK) return true
+    const kinds = secretKinds(cleaned)
+    if (kinds.length === 0) return true
+    const detail = `holds a secret (${kinds.join(", ")})`
+    overflowRefused.push({ external_id: event.external_id, reason: "secret", detail: detail.slice(0, safeCut(detail, EVENT_LIMITS.detail)) })
+    return false
+  })
+  const allRefused = [...rawScreened.refused, ...overflowRefused].sort(
+    (a, b) => (index.get(a.external_id) ?? Number.POSITIVE_INFINITY) - (index.get(b.external_id) ?? Number.POSITIVE_INFINITY),
+  )
+  const screened = { events: keptEvents, refused: allRefused }
   const fits = fitPage(screened.events, request.limit, MAX_BYTES)
   const page = screened.events.slice(0, fits)
-  const index = new Map(chosen.map((meeting, position) => [meeting.id, position]))
   // The last meeting this page accounts for: every chosen one when the whole screened list fits, so a refused meeting
   // at the end is passed too; otherwise the last listed.
   const lastListed = page[fits - 1]
@@ -483,6 +554,6 @@ export async function meetingsList(search: Search, account: string, input: Recor
     trust: "untrusted",
   }
   // `maxBytes` holds with 50 maximal items: drop items from the end, the oldest, until the answer fits.
-  while (items.length > 0 && new TextEncoder().encode(JSON.stringify(answer)).length > MAX_BYTES) items.pop()
+  while (items.length > 0 && new TextEncoder().encode(JSON.stringify(answer)).length > SNAPSHOT_MAX_BYTES) items.pop()
   return answer
 }

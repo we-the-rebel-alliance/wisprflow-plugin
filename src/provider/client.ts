@@ -236,6 +236,13 @@ const WRITE_TOOLS = new Set([
 /** What a write failure tells the person to do: its outcome may be unknown, so no automatic retry. */
 const WRITE_FAILED_NEXT = "Do not retry automatically: the change may or may not have been applied. Check the folder, meeting or rule state, then ask the person before a new preview."
 
+/** Errors from read tools that indicate the server sign-in is missing or rejected. */
+const AUTH_ERROR = /needs? (?:auth|sign-in)|needs_sign_in|unauthori[sz]ed|(?<!:)\b401\b(?!:)/i
+/** Errors from read tools that indicate the provider asked the caller to slow down. */
+const RATE_LIMIT_ERROR = /(?<!:)\b429\b(?!:)|too many requests|rate[-_ ]limit/i
+/** Optional Retry-After delay in seconds inside a rate-limit error message. */
+const RETRY_AFTER = /retry[- ]after[:= ]+(\d+)/i
+
 /** One vendor tool this plugin reads or writes through, and the account it runs as. */
 function toolFor(host: Host, name: string, call: CallContext, tool: string, verify?: () => Promise<void>, mcpAllowance?: McpActionAllowance): Search {
   let found: ToolInfo | undefined
@@ -268,11 +275,39 @@ function toolFor(host: Host, name: string, call: CallContext, tool: string, veri
       return resultData(result as { readonly output?: unknown; readonly content?: unknown })
     } catch (error) {
       if (call.signal.aborted || error instanceof SourceError) throw error
-      const line = redactReason(reasonOf(error).split(/\r?\n/, 1)[0] ?? "no reason given")
+      const raw = reasonOf(error)
+      const line = redactReason(raw.split(/\r?\n/, 1)[0] ?? "no reason given")
+      if (WRITE_TOOLS.has(tool)) {
+        throw new SourceError({
+          code: "UNAVAILABLE",
+          what: `${tool} failed: ${line}`,
+          next: WRITE_FAILED_NEXT,
+        })
+      }
+      if (AUTH_ERROR.test(raw)) {
+        throw new SourceError({
+          code: "NEEDS_SIGN_IN",
+          what: `the ${name} MCP server needs a sign-in`,
+          next: SIGN_IN(name),
+        })
+      }
+      if (RATE_LIMIT_ERROR.test(raw)) {
+        const match = RETRY_AFTER.exec(raw)
+        const retryAfterSec = match === null ? undefined : Math.min(3600, Math.max(1, Number.parseInt(match[1] ?? "1", 10)))
+        throw new SourceError({
+          code: "RATE_LIMITED",
+          what: `${tool} was rate limited: ${line}`,
+          next:
+            retryAfterSec === undefined
+              ? "Wait a minute, then retry with fewer, narrower calls."
+              : `Wait ${retryAfterSec} second${retryAfterSec === 1 ? "" : "s"}, then retry with fewer, narrower calls.`,
+          ...(retryAfterSec === undefined ? {} : { retryAfterSec }),
+        })
+      }
       throw new SourceError({
         code: "UNAVAILABLE",
         what: `${tool} failed: ${line}`,
-        next: WRITE_TOOLS.has(tool) ? WRITE_FAILED_NEXT : "Call again; if it keeps failing, read the plugin's status.",
+        next: "Call again; if it keeps failing, read the plugin's status.",
       })
     } finally {
       release?.()
