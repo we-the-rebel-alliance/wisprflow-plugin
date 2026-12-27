@@ -285,10 +285,7 @@ test("calendar_agenda refuses a signed-out account before any read", async () =>
   assert.deepEqual(fake.calls, [])
 })
 
-test("a tool failure is UNAVAILABLE with a next step, and a missing tool names the policy", async () => {
-  const failing = fakeHost({ writeFail: { work: "the server refused the call" } })
-  const runtime = runtimeFor(failing)
-  // A read that fails and a tool the server does not list both answer a contract code and a next step.
+test("a missing list_upcoming_meetings tool is UNAVAILABLE with a next step and names the policy", async () => {
   const missing = runtimeFor(fakeHost({ missing: ["list_upcoming_meetings"] }))
   const error = await run(missing, "calendar_agenda", { source: SOURCE }).then(
     () => undefined,
@@ -298,5 +295,4 @@ test("a tool failure is UNAVAILABLE with a next step, and a missing tool names t
   assert.equal(error.code, "UNAVAILABLE")
   assert.match(error.message, /lists no list_upcoming_meetings/)
   assert.match(error.message, /Next step: /)
-  assert.ok(runtime !== undefined)
 })

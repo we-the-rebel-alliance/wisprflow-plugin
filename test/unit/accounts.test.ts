@@ -73,10 +73,10 @@ test("disconnecting one alias via event stream revokes only that alias", async (
     work: "connected",
     personal: "connected",
   }
-  const activeCreds: Record<string, { type: "credential"; id: string; label: string } | undefined> = {
-    mcp_default: { type: "credential", id: "cred_default", label: "Default User" },
-    mcp_work: { type: "credential", id: "cred_work", label: "Work User" },
-    mcp_personal: { type: "credential", id: "cred_personal", label: "Personal User" },
+  const activeCreds: Record<string, { type: "credential"; id: string; label: string; method: "key" | "oauth" | "external" } | undefined> = {
+    mcp_default: { type: "credential", id: "cred_default", label: "Default User", method: "oauth" },
+    mcp_work: { type: "credential", id: "cred_work", label: "Work User", method: "oauth" },
+    mcp_personal: { type: "credential", id: "cred_personal", label: "Personal User", method: "key" },
   }
   let emitEvent: ((event: unknown) => void) | undefined
   let closeEvents: (() => void) | undefined
@@ -143,6 +143,22 @@ test("with no accounts option the plugin has one default server", async () => {
   assert.deepEqual(registration.accounts.map((account) => account.alias), ["default"])
   assert.deepEqual(registration.accounts.map((account) => account.name), ["wisprflow"])
   assert.deepEqual(servers.get("wisprflow"), { type: "remote", url: MCP_URL, oauth: {} })
+  await registration.dispose()
+})
+
+test("an alias named wisprflow derives one server-name prefix and stays distinct from default", async () => {
+  const { fake, servers } = context()
+  const registration = await registerMcpAccounts(fake, manifest, { accounts: { default: {}, wisprflow: {}, work: {} } })
+  assert.deepEqual(registration.problems, [])
+  assert.deepEqual(
+    registration.accounts.map((account) => [account.alias, account.name]),
+    [
+      ["default", "wisprflow"],
+      ["wisprflow", "wisprflow-wisprflow"],
+      ["work", "wisprflow-work"],
+    ],
+  )
+  assert.deepEqual([...servers.keys()].sort(), ["wisprflow", "wisprflow-wisprflow", "wisprflow-work"])
   await registration.dispose()
 })
 

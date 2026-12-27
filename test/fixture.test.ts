@@ -10,7 +10,7 @@ import { findSource } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { acceptAnswer } from "@we-the-rebel-alliance/plugin-contract/read"
 import { manifest, packageName } from "../src/manifest.ts"
 import { handlersFor } from "../src/handlers/index.ts"
-import { callFor, run, runtimeFor } from "./support/handlers.ts"
+import { callFor, fakeHost, run, runtimeFor } from "./support/handlers.ts"
 
 interface RecordedCase {
   readonly name: string
@@ -196,4 +196,24 @@ test("the recorded grants carry the five cases #40 names, and the key that verif
 test("the fixture records the one bus event the plugin emits", () => {
   assert.deepEqual(fixture.events.emitted, ["changed"])
   assert.deepEqual(Object.keys(manifest.events), ["changed"])
+})
+
+test("every recorded rpc input is an actual valid request against the fake accounts", async () => {
+  const fake = fakeHost()
+  const fakeRuntime = runtimeFor(fake)
+  for (const [method, raw] of Object.entries(fixture.rpc.inputs)) {
+    const declared = manifest.methods[method]
+    assert.ok(declared !== undefined, `${method} is declared`)
+    const handler = handlersFor(fakeRuntime)[method]
+    assert.ok(handler !== undefined, `${method} has a handler`)
+    const input = withoutAccount(raw)
+    const answer = await handler.run(input.input, callFor(input.account))
+    assert.ok(answer !== undefined && answer !== null, `${method} answered`)
+    if (declared.plans === true) {
+      assert.equal(
+        (answer as { method?: string }).method,
+        Object.keys(manifest.methods).find((name) => manifest.methods[name]?.commits === method),
+      )
+    }
+  }
 })

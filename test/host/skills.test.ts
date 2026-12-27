@@ -1,4 +1,4 @@
-// The shipped bundle in the real embedded OpenCode 2.6.4 host: every `skills/<name>/SKILL.md` the package ships is
+// The shipped bundle in the real embedded OpenCode 2.6.7 host: every `skills/<name>/SKILL.md` the package ships is
 // registered after the plugin loads, and the doors are wired (the plugin tools, the default access rules on every
 // built-in agent, and the status method over RPC). Run by `npm run test:host`.
 import "../support/data-home.ts"
@@ -14,6 +14,7 @@ import { OpenCode } from "@opencode/sdk"
 import type { OpenCodeClient } from "@opencode/client"
 import { Plugin } from "@opencode/plugin"
 import { rulesFor } from "@we-the-rebel-alliance/plugin-contract/access"
+import { createHostRegistration } from "@we-the-rebel-alliance/plugin-contract/register"
 import { manifest } from "../../src/manifest.ts"
 
 /** The SDK's own `Interface` resolves to `any` through its self-referential namespace, so name what this test calls. */
@@ -23,7 +24,7 @@ type Client = Omit<OpenCodeClient, "plugin"> & {
 }
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
-const VERSION = "2.6.4"
+const VERSION = "2.6.7"
 /** The skills the package ships, read from the files rather than from the plugin's own loader. */
 function expectedSkills(): { name: string; description: string }[] {
   const directory = join(root, "skills")
@@ -61,7 +62,7 @@ const holds = (rules: readonly { action: string; resource: string; effect: strin
 
 after(() => rmSync(ROOT, { recursive: true, force: true }))
 
-describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
+describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
   const work = join(ROOT, "work")
   const location = { directory: work }
   // A second, real plugin lends its setup context: the tests read the host's own tool list, which the client does not expose.
@@ -76,11 +77,22 @@ describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
       assert.deepEqual(readdirSync(work), [], "the project directory is empty")
       assert.equal(existsSync(join(work, "skills")), false, "the project has no skills/ to discover")
       assert.equal(existsSync(join(ROOT, "skills")), false, "the temp git root has no skills/ either")
-      const shipped = (await import(pathToFileURL(join(root, "dist", "index.js")).href)) as { default: Plugin.Plugin }
+      const shipped = (await import(pathToFileURL(join(root, "dist", "index.js")).href)) as {
+        default: { id: string; setup: (context: Plugin.Context, register?: unknown) => Promise<unknown> | unknown }
+      }
       assert.equal(shipped.default.id, "wisprflow", "the bundle exports the plugin")
+      const hostRegister = createHostRegistration({
+        authenticateInvocation(request) {
+          return { sessionID: request.claimedSessionID, agent: "build", consumer: "build" }
+        },
+      }).register
+      const shippedPlugin = {
+        id: shipped.default.id,
+        setup: (context: Plugin.Context) => shipped.default.setup(context, hostRegister),
+      }
       const probe = Plugin.define({ id: "wisprflow.host-test.probe", setup: (ctx) => void probes.set(ctx.location.directory, ctx) })
       client = await OpenCode.create({
-        plugins: [shipped.default, probe],
+        plugins: [shippedPlugin as Plugin.Plugin, probe],
         // An embedded host reports "unknown" unless told, and the plugin's host guard refuses that.
         app: { version: VERSION },
         config: {
@@ -171,6 +183,21 @@ describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
       for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched"]) {
         assert.ok(holds(agent.permissions, { action: `wisprflow_${tool}`, resource: "*", effect: "ask" }), `${agent.id} asks before ${tool}`)
       }
+      for (const tool of [
+        "add_to_meeting_notes",
+        "edit_meeting_notes",
+        "create_folder",
+        "rename_folder",
+        "add_meeting_to_folder",
+        "remove_meeting_from_folder",
+        "add_series_to_folder",
+        "stop_adding_series_to_folder",
+      ]) {
+        assert.ok(holds(agent.permissions, { action: `wisprflow_${tool}`, resource: "*", effect: "ask" }), `${agent.id} hook-guards raw MCP mutation ${tool}`)
+      }
+      for (const method of ["commit_folder_rename", "commit_folder_add_meeting", "commit_folder_remove_meeting", "commit_folder_add_series", "commit_folder_remove_series"]) {
+        assert.ok(holds(agent.permissions, { action: `wisprflow.${method}`, resource: "*", effect: "ask" }), `${agent.id} asks before non-local ${method}`)
+      }
     }
   })
 
@@ -180,8 +207,13 @@ describe("the built bundle in the embedded OpenCode 2.6.4 host", () => {
     const status = answer.output as StatusAnswer
     assert.ok(status, "status answers")
     assert.equal(status.name, "wisprflow")
-    assert.equal(status.version, "0.0.14")
-    assert.deepEqual(status.host, { version: VERSION, range: ">=2.5.1 <2.7.0", tested: [VERSION] })
+    assert.equal(status.version, "0.0.0-beta")
+    assert.deepEqual(status.host, {
+      version: VERSION,
+      range: "2.6.7",
+      tested: [],
+      note: `OpenCode ${VERSION} is the supported target for wisprflow, and has not been recorded as tested yet.`,
+    })
     assert.deepEqual(
       status.accounts.map((account) => account.alias),
       ["default"],

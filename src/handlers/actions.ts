@@ -16,7 +16,7 @@ export const UNTRUSTED = "untrusted" as const
 /** The capability a write changes: one meeting's notes, or one folder of meetings. */
 const CAPABILITY = "wisprflow.meetings"
 
-/** The preview's answer: the method that commits it, the confirm fields, and the tool input the commit reads. */
+/** The preview's answer: the method that commits it, the confirm fields, the tool input and the target capture. */
 interface PlanAnswer {
   readonly method: string
   readonly account: string
@@ -24,6 +24,7 @@ interface PlanAnswer {
   readonly changes: readonly string[]
   readonly trust: typeof UNTRUSTED
   readonly request: Readonly<Record<string, unknown>>
+  readonly recheck?: Readonly<Record<string, unknown>>
 }
 
 /** The commit's answer: the action's output, the account, and the contract's untrusted mark. */
@@ -39,9 +40,37 @@ export function oneLine(value: string, max: number): string {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`
 }
 
+const CHANGE_MAX = 500
+const CHANGES_MAX = 20
+
+/** One complete line with control characters removed and whitespace collapsed, never truncated. */
+function cleanLine(value: string): string {
+  return value.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()
+}
+
 /**
- * The preview fields a person confirms: `changes` is the sentence list a host shows before the commit. Each sentence is
- * cut to the contract's 500, so a plan answer always passes the register's own check.
+ * Split one complete confirmation sentence into the contract's at-most-500-character lines without dropping any text.
+ * Whole words are preferred at a space; a single unbroken token is split at the exact limit.
+ */
+function changeLines(change: string): string[] {
+  let rest = cleanLine(change)
+  if (rest === "") throw new SourceError({ code: "SCHEMA_VIOLATION", what: "a confirmation sentence is empty", next: "Report this to the plugin's maintainers." })
+  const lines: string[] = []
+  while (rest.length > CHANGE_MAX) {
+    let cut = rest.lastIndexOf(" ", CHANGE_MAX)
+    if (cut <= 0) cut = CHANGE_MAX
+    const head = rest.slice(0, cut).trimEnd()
+    lines.push(head === "" ? rest.slice(0, CHANGE_MAX) : head)
+    rest = (head === "" ? rest.slice(CHANGE_MAX) : rest.slice(cut)).trimStart()
+  }
+  if (rest !== "") lines.push(rest)
+  return lines
+}
+
+/**
+ * The preview fields a person confirms: `changes` is the complete sentence list a host shows before the commit. A
+ * sentence longer than the contract's 500 characters is split across lines, never cut short; a plan that would need
+ * more than the contract's 20 lines is refused with `TOO_LARGE` so no disclosure is silently dropped.
  */
 export function planAnswer(
   method: string,
@@ -49,8 +78,25 @@ export function planAnswer(
   output: Readonly<Record<string, unknown>>,
   request: Readonly<Record<string, unknown>>,
   changes: readonly string[],
+  recheck?: Readonly<Record<string, unknown>>,
 ): PlanAnswer {
-  return { method, account, output, changes: changes.map((change) => oneLine(change, 500)), trust: UNTRUSTED, request }
+  const lines = changes.flatMap(changeLines)
+  if (lines.length > CHANGES_MAX) {
+    throw new SourceError({
+      code: "TOO_LARGE",
+      what: `the confirmation needs ${lines.length} lines, over the ${CHANGES_MAX} a plan carries`,
+      next: "Use the Wispr Flow app for this change, or shorten the target or audience and preview again.",
+    })
+  }
+  return {
+    method,
+    account,
+    output,
+    changes: lines,
+    trust: UNTRUSTED,
+    request,
+    ...(recheck === undefined ? {} : { recheck }),
+  }
 }
 
 /** The commit's answer for the output its own schema describes. */

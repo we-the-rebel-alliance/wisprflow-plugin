@@ -15,8 +15,9 @@ summaries, Scratchpad notes, folders, calendar events and contact details, and r
 
 Each alias is its own MCP server, OAuth session, permission rule and cursor, so two or more Wispr Flow accounts never
 share one. The plugin stores no credential and no meeting. It reads three sources and writes through eight
-preview-then-commit actions: a plan previews one change and writes nothing, and the commit runs one vendor tool from
-the plan it kept, once.
+preview-then-commit actions: a plan previews one change, discloses the exact text, folder target and audience, and
+writes nothing; the commit runs one vendor tool from the plan it kept, once. Raw MCP write and delete tools are
+explicitly refused because a pass-through write has no preview or single-use plan.
 
 ## Not for
 
@@ -32,10 +33,10 @@ OpenCode plugin for Wispr Flow: three sources to read and eight preview-then-com
 
 ## Publishes
 
-Each release is a tag `v<version>` the owner pushes, naming the package's version. The release workflow calls the
-organisation's reusable plugin release at the reviewed commit. It checks that the tag names the package version, packs
-the release files, writes `SHA256SUMS` with each file's bare name, verifies it with `sha256sum -c SHA256SUMS`, and
-creates the GitHub Release. The Release carries three files:
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`release.yml`, which checks that the tag names the package version, packs the release files, writes `SHA256SUMS` with
+each file's bare name, verifies it with `sha256sum -c SHA256SUMS`, and creates the GitHub Release. The Release carries
+three files:
 
 | File | What it is |
 |---|---|
@@ -43,9 +44,9 @@ creates the GitHub Release. The Release carries three files:
 | `conformance.json` | the plugin-kit conformance report, on plugin-contract v0 |
 | `SHA256SUMS` | the SHA-256 digest of the tarball and the report |
 
-A consumer pins the tag, `github:we-the-rebel-alliance/wisprflow-plugin#v<version>`, and installs it with
-`opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at
-`capabilities.version` 1 on plugin-contract v0, under the RPC id `wisprflow` and the tool namespace `wisprflow`, with
+A consumer pins the beta tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta`, and
+installs it with `opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at
+`capabilities.version` 2 on plugin-contract v0, under the RPC id `wisprflow` and the tool namespace `wisprflow`, with
 three sources (`wisprflow.meetings`, `wisprflow.meetings.list` and `wisprflow.calendar`), eight preview-then-commit
 actions and one bus event, `changed`. Nothing is published to npm; the docs site is published separately to GitHub Pages from `master`, not as a release artefact.
 
@@ -53,8 +54,8 @@ actions and one bus event, `changed`. Nothing is published to npm; the docs site
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta | the tag in `package.json`, and commit `06404083bb6a9f201e05c95410afefcbee0ca570` in `package-lock.json` |
-| OpenCode's plugin API and SDK 2.6.4 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.5.1 <2.7.0`, tested on 2.6.4 |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.1 | the tag in `package.json`, and commit `db6f0b6c3d407022e0ec8527df9063589a33fc10` in `package-lock.json` |
+| OpenCode's plugin API and SDK 2.6.7 | the version and `sha512` integrity in `package-lock.json`; the exact supported host is `2.6.7`, with `tested` empty pending stock binary verification |
 | Wispr Flow's MCP server | `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin |
 
 plugin-contract is a development dependency: the runtime modules the plugin uses are bundled into `dist/index.js`.

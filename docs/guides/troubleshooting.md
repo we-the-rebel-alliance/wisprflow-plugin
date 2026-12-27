@@ -17,8 +17,12 @@ The plugin serves several aliases and the call names none. Pass `account`, one o
 ## `RATE_LIMITED` or `UNAVAILABLE`
 
 `RATE_LIMITED` means the provider asked the plugin to slow down: wait a minute, then retry with fewer, narrower calls.
-`UNAVAILABLE` means the vendor's MCP server is not connected, or the plugin could not read the answer as a whole. Retry
-once, then call `status`; a server that stays missing usually needs a restart.
+`UNAVAILABLE` on a read means the vendor's MCP server is not connected, or the plugin could not read the answer as a
+whole: retry once, then call `status`; a server that stays missing usually needs a restart. On a write commit,
+`UNAVAILABLE` can mean the change was dispatched and its outcome is uncertain: do not retry automatically, check the
+folder, meeting or rule state with a read, and preview a new attempt only after the person asks. For the eight raw MCP
+write and delete tools, the vendor's own tool asks every time and the action shows more before you decide (`read-only`
+still refuses them).
 
 ## `CURSOR_INVALID` or `ACCOUNT_MISMATCH`
 
@@ -35,16 +39,20 @@ ago. Pass `since`, or the previous cursor, to read a longer window. An empty pag
 ## A tool asks every time
 
 `get_participant_contacts` and `get_meeting_participants_enriched` are `ask` at every access level because they return
-other people's contact data. The person answers the ask.
+other people's contact data. The non-local folder commits ask at every level too because a shared folder reaches other
+people. The person answers the ask. Adding a meeting or series to an external-company folder requires
+`confirm_external: true` after naming the folder's owner; removing a meeting from an external-company folder works
+without `confirm_external`.
 
 ## `HOST_UNTESTED`
 
-OpenCode is outside the plugin's `>=2.5.1 <2.7.0` range. Install 2.6.4. `allowUntestedHost` exists for one migration
-and should stay `false`.
+OpenCode is not the supported release `2.6.7`. The plugin still starts and reports untested status; install OpenCode
+2.6.7 to run the supported release.
 
 ## `PERMISSION_DENIED`
 
-The person's own rules refused the call. Change the rule or the `access` level; the plugin never routes around it.
+The person's own rules refused the call. Change the rule or the `access` level; the plugin never
+routes around a refusal.
 
 ## `SCHEMA_VIOLATION` from setup
 

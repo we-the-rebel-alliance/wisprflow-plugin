@@ -1,6 +1,6 @@
 # Testing and checks
 
-CI calls the organisation's reusable plugin workflow on the `boxd-public` runner. Its `check` job runs the plugin's
+CI calls the organisation's reusable plugin workflow on the public runner. Its `check` job runs the plugin's
 checks, `docs` builds this site with `mkdocs build --strict`, `actionlint` lints every workflow and `install` installs
 the pushed commit in OpenCode. A `pack` job runs `npm run test:pack`, a `docs` job proves the built site carries its own
 OpenMono and Inter faces and asks no font host, and a `brand` job runs the brand guard. The required status check, `ci`,
@@ -23,7 +23,7 @@ python3 -m venv .venv
 3. `tsc -p tsconfig.json` for the type check;
 4. `npm run bundle`, which rebuilds the committed `dist/index.js`;
 5. `npm test`, the unit, host and fixture tests;
-6. `npm run test:pack`, which installs the packed tarball and starts OpenCode 2.6.4 with it;
+6. `npm run test:pack`, which installs the packed tarball and starts OpenCode 2.6.7 with it;
 7. `plugin-kit check`, the T0, T1 and forbidden-pattern gate;
 8. `plugin-kit docs --check`, which fails when a generated section drifts from the manifest.
 
@@ -31,7 +31,7 @@ CI also runs `npm run bundle && git diff --exit-code dist/` and fails when the c
 
 ## The RPC host test
 
-`test/host/rpc.test.ts` drives `events_list` through OpenCode 2.6.4's real RPC door with the synthetic account the
+`test/host/rpc.test.ts` drives `events_list` through OpenCode 2.6.7's real RPC door with the synthetic account the
 unit tests use, and proves that a populated page crosses the door. The page schema carries `pattern` keywords, and
 OpenCode refuses to encode an RPC answer against a schema it does not trust; `plugin-contract` attaches its Standard
 Schema validator to every RPC output schema, so the page is accepted.
@@ -62,8 +62,32 @@ Two unit tests keep the sweep from growing back. `test/unit/exports.test.ts` rea
 it stays private. Its matches are real import clauses resolved to the importing file, not words in a comment or a
 same-named local, and `test/support/handlers.ts` is why: `OPTIONS` there is imported by `test/host/rpc.test.ts` precisely
 because a local copy would hide the export from the guard. `test/unit/docs.test.ts` reads every page and fails when one
-names an OpenCode release the manifest does not test, outside the supported range, or a skill failure code
-`src/skills.ts` does not throw.
+names an OpenCode release other than the exact supported `2.6.7`, or a skill failure code `src/skills.ts` does not throw.
+
+## Synthetic provider and sign-in screens
+
+`test/support/fake.ts` uses synthetic names, times, notes and calendar events, with no real account or provider call.
+`test/unit/presentation.test.ts` and `scripts/check-presentation.mjs` exercise the production sidecar with a neutral page
+and two alternate synthetic host brands, requested versus verified scopes, and wrong-account or wrong-provider evidence
+that must fail closed. The production sidecar keeps neutral provider copy and no invented scope dictionary.
+
+The synthetic provider in `test/support/handlers.ts` is stateful for folders and series rules: `test/unit/undo.test.ts`
+proves adding then removing a meeting restores membership, while series add and remove cannot restore the previous
+rule. `test/unit/folders.test.ts` proves missing booleans, owner, stable recipient ids, complete canonical shared
+audience, rule scope or `starts_from` are refused rather than defaulted or truncated, including long labels, duplicate
+identities, duplicate display names and name-only entries. `test/unit/actions.test.ts` proves previews refuse
+unavailable or malformed folder metadata instead of inventing private targets, disclose exact text/folder target and
+complete recipient audience (splitting long lists or refusing with `TOO_LARGE`), capture the actual host-shaped
+credential evidence (credential id, method and shared sign-in; no invented tenant or revision, and display labels are
+display-only) and refuse stale, wrong-account, recipient-rename, same-count membership-swap, changed-`starts_from` or
+re-sign drift commits (including create/notes, during awaited reads and after host tool resolution before dispatch)
+before any write, require `rule_id` for `"remove_added"`, keep provider scope/incomplete/count fields, send
+`confirm_external` for an external-company folder only after a confirmed preview, and do not retry an ambiguous failure.
+`test/unit/manifest.test.ts` proves
+the `ask` effects, the `effect: ask` on raw MCP mutations, corrected share/delete classes, series irreversibility
+and the description and namespace budgets. `test/pack/skills.test.ts` packs the tarball offline and proves both
+skills are in it and parse;
+the host pack test also reads the registered skills.
 
 ## The shared test host
 

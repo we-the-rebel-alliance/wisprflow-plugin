@@ -52,16 +52,37 @@ function codeOf(action: () => Promise<unknown>): Promise<string | undefined> {
 test("status names the plugin, its host, both accounts and no unguarded agent", async () => {
   const answer = (await run(runtime, "status", {})) as Record<string, unknown>
   assert.equal(answer.name, "wisprflow")
-  assert.equal(answer.version, "0.0.14")
+  assert.equal(answer.version, "0.0.0-beta")
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
-  assert.deepEqual(answer.host, { version: "2.6.4", range: ">=2.5.1 <2.7.0", tested: ["2.6.4"] })
+  assert.deepEqual(answer.host, {
+    version: "2.6.7",
+    range: "2.6.7",
+    tested: [],
+    note: "OpenCode 2.6.7 is the supported target for wisprflow, and has not been recorded as tested yet.",
+  })
   const accounts = answer.accounts as Record<string, unknown>[]
   assert.deepEqual(accounts.map((account) => account.alias), ["work", "personal"])
   assert.deepEqual(accounts.map((account) => account.state), ["ready", "ready"])
+  assert.deepEqual(accounts.map((account) => account.server), ["wisprflow-work", "wisprflow-personal"])
+  assert.deepEqual(accounts.map((account) => account.credentials), [
+    [{ credentialID: "cred-work", active: true }],
+    [{ credentialID: "cred-personal", active: true }],
+  ])
   assert.deepEqual(accounts.map((account) => (account.owner as Record<string, unknown>).id), ["wisprflow:credential:cred-work", "wisprflow:credential:cred-personal"])
   assert.ok(accounts.every((account) => (account.owner as Record<string, unknown>).verified === false))
   assert.deepEqual(answer.unguardedAgents, [])
+})
+
+test("status reports an untested host on any other release", async () => {
+  const untested = runtimeFor(fakeHost(), { hostVersion: "2.7.0" })
+  const answer = (await run(untested, "status", {})) as Record<string, unknown>
+  assert.deepEqual(answer.host, {
+    version: "2.7.0",
+    range: "2.6.7",
+    tested: [],
+    note: "OpenCode 2.7.0 is untested with wisprflow; supported target 2.6.7, tested releases: none.",
+  })
 })
 
 test("status names an agent that no longer holds the generated rules", async () => {
@@ -124,7 +145,7 @@ test("status writes needs_sign_in for an account that never signed in, from the 
     .slice(before)
   assert.ok(written.length > 0, "the run wrote its account events")
   for (const event of written) {
-    assert.equal(event.source, "plugin://wisprflow/0.0.14")
+    assert.equal(event.source, "plugin://wisprflow/0.0.0-beta")
     assert.equal(event.traceparent, callFor("work").traceparent, "an account event does not continue the call's trace")
     assert.deepEqual(Object.keys(event.data).sort(), ["account", "state"], "an event carries the alias and the state, and no provider text")
   }
@@ -167,12 +188,17 @@ test("events_list answers the meetings list snapshot, which the consumer's own c
   if (!checked.ok) throw new Error(checked.problems.join("; "))
 })
 
-test("events_list refuses an unknown source, an invalid limit and a snapshot with a cursor", async () => {
-  assert.equal(await codeOf(() => run(runtime, "events_list", { source: "other" })), "SOURCE_UNKNOWN")
-  assert.equal(await codeOf(() => run(runtime, "events_list", { limit: 0 })), "INPUT_INVALID")
-  assert.equal(await codeOf(() => run(runtime, "events_list", { list: "meetings", cursor: "x" })), "INPUT_INVALID")
-  assert.equal(await codeOf(() => run(runtime, "events_list", { list: "meetings", scope: { folders: ["x"] } })), "INPUT_INVALID")
-  assert.equal(await codeOf(() => run(runtime, "events_list", { list: "other" })), "INPUT_INVALID")
+test("events_list refuses an unknown source, an invalid limit, an undeclared scope and snapshot extras before any call", async () => {
+  const fake = fakeHost()
+  const guarded = runtimeFor(fake)
+  assert.equal(await codeOf(() => run(guarded, "events_list", { source: "other" })), "SOURCE_UNKNOWN")
+  assert.equal(await codeOf(() => run(guarded, "events_list", { limit: 0 })), "INPUT_INVALID")
+  assert.equal(await codeOf(() => run(guarded, "events_list", { scope: { folders: ["x"] } })), "INPUT_INVALID")
+  assert.equal(await codeOf(() => run(guarded, "events_list", { list: "meetings", cursor: "x" })), "INPUT_INVALID")
+  assert.equal(await codeOf(() => run(guarded, "events_list", { list: "meetings", scope: { folders: ["x"] } })), "INPUT_INVALID")
+  assert.equal(await codeOf(() => run(guarded, "events_list", { list: "meetings", extra: "x" })), "INPUT_INVALID")
+  assert.equal(await codeOf(() => run(guarded, "events_list", { list: "other" })), "INPUT_INVALID")
+  assert.deepEqual(fake.calls, [], "whole-source reads refuse an undeclared scope before the provider is called")
 })
 
 test("events_list refuses a signed-out account before any read", async () => {
@@ -206,10 +232,10 @@ test("accounts_list returns every configured alias with active state without mut
     ],
     activeConnection: async (integrationID: string) => {
       if (integrationID === "int-wisprflow" && states.default === "connected") {
-        return { type: "credential", id: "cred-default", label: "Wispr Flow (default)" }
+        return { type: "credential" as const, id: "cred-default", label: "Wispr Flow (default)", method: "oauth" as const }
       }
       if (integrationID === "int-wisprflow-work" && states.work === "connected") {
-        return { type: "credential", id: "cred-work", label: "Wispr Flow (work)" }
+        return { type: "credential" as const, id: "cred-work", label: "Wispr Flow (work)", method: "oauth" as const }
       }
       return undefined
     },
@@ -228,7 +254,7 @@ test("accounts_list returns every configured alias with active state without mut
     packageName,
     manifest,
     version,
-    hostVersion: "2.6.4",
+    hostVersion: "2.6.7",
     accounts: plan.value.accounts,
     accountProblems: [],
     provider,

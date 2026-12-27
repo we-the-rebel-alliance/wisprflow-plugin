@@ -7,7 +7,7 @@ The options and their defaults, generated from `capabilities.options`.
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
 | `accounts` | object | none | One profile per account alias. Each alias signs in to its own Wispr Flow MCP server. |
-| `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
+| `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
 <!-- /generated:configuration -->
 
 ## Configure two accounts
@@ -23,11 +23,13 @@ The options and their defaults, generated from `capabilities.options`.
 }
 ```
 
-- `access` is the ceiling. `all` runs every method, and the two contact-data tools ask first. `ask-changes` runs every
-  read and asks before each of the eight writes and the MCP write and delete tools, as well as those two. `read-only`
-  runs every read and refuses those writes with `PERMISSION_DENIED`; it still asks before the two contact-data tools,
-  because an `ask` effect narrows a read and no level turns a read into a deny. A preview (`plan_*`) is a read at every
-  level, so a change can be previewed before it is refused.
+- `access` is the ceiling. `all` runs reads and local writes, asks before the non-local folder commits, and asks
+  before the two contact-data reads. `ask-changes` runs reads and asks before every typed write, the non-local folder
+  commits and those two reads. `read-only` runs reads and refuses every write with `PERMISSION_DENIED`; it still asks
+  before the two contact-data reads, because an `ask` effect narrows a read and no level turns a read into a deny. For
+  the eight raw MCP write and delete tools, the vendor's own tool asks every time and the action shows more before you
+  decide (`read-only` still refuses them, and a commit asks at most once). A preview (`plan_*`) is a read at every level, so a change can be
+  previewed before it is refused.
 - `accounts` is one profile per alias. A profile has no fields today; the alias names the MCP server and its sign-in.
-- `allowUntestedHost` starts the plugin outside `>=2.5.1 <2.7.0`. Leave it `false`: the plugin refuses an untested host
-  with `HOST_UNTESTED` and a next step.
+- `allowUntestedHost` is reserved for the beta and changes nothing. Leave it `false`: a release other than OpenCode 2.6.7
+  starts and reports untested status.

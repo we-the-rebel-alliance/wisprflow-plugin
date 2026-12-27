@@ -18,7 +18,8 @@ import type { HandlerRuntime } from "./index.ts"
 export function statusHandler(runtime: HandlerRuntime): MethodHandler {
   const accountEvents = createAccountTelemetry(runtime.manifest, { version: runtime.version })
   return {
-    description: "Read the plugin's version, OpenCode host, account sign-ins and any next step.",
+    description:
+      "Read the plugin version, OpenCode host, each Wispr Flow account alias and sign-in state with any next step; takes no input. Use for Wispr Flow plugin health, not Granola, Plaud or GWS Calendar.",
     input: EMPTY,
     output: STATUS_SCHEMA,
     async run(_input, call) {

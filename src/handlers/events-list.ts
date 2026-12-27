@@ -59,7 +59,7 @@ const INPUT_SCHEMA = {
 export function eventsListHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
-      "List the meetings Wispr Flow captured since a cursor, oldest first, with each meeting's share link. Pass the previous page's cursor and its account to read what follows it. list: meetings answers the latest meeting titles as a list snapshot instead, for an app's view.",
+      "List Wispr Flow Notetaker meetings oldest first from a cursor or since time, with share links; inputs since, cursor, limit 1-500, source wisprflow, account, or list meetings for 50 recent titles. Wispr Flow only, not Granola, Plaud or GWS Calendar.",
     input: INPUT_SCHEMA,
     output: OUTPUT,
     async run(input, call) {

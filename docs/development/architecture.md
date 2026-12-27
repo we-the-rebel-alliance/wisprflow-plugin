@@ -11,6 +11,9 @@
 | Handlers | `src/handlers/` | one handler per method: the input, the answer schema, the description and the work |
 | Provider client | `src/provider/client.ts` | the one vendor URL, the alias's server and tool, the sign-in, the error mapping |
 | Meetings | `src/provider/meetings.ts` | the page, the cursor, the windows, the cap handling and the list snapshot |
+| Calendar | `src/provider/calendar.ts` | the agenda snapshot, its time and size bounds and secret screening |
+| Folders | `src/provider/folders.ts` | the strict folder and series-rule metadata a preview discloses |
+| Write facts | `src/provider/changes.ts` | the bounded provider facts a commit answer preserves |
 
 The entry is deliberately thin. `register` from the contract wires doors 1 to 3: one agent tool per method in the
 `wisprflow` namespace, the same tools in Code Mode, one RPC registration under `wisprflow`, the permission assertions on
@@ -21,7 +24,7 @@ through `ctx.skill.transform`, because OpenCode loads a plugin's skills only if 
 ## The call path
 
 1. OpenCode loads `dist/index.js` through the package's `./server` export and calls `setup(ctx)`.
-2. `assertHost` refuses an OpenCode release outside `>=2.5.1 <2.7.0`, unless `allowUntestedHost` is set.
+2. `assertHost` refuses a host that lacks a required API. A release other than `2.6.7` starts and reports untested status; `allowUntestedHost` is reserved.
 3. `src/accounts.ts` adds one MCP server per alias through `ctx.mcp.transform`, named `wisprflow` or
    `wisprflow-<alias>`. All aliases point at the same vendor URL; OpenCode keys OAuth by server name, so each alias is
    its own session.
@@ -42,6 +45,24 @@ redacted reason.
 
 `events_list` reads through the host's own registered `search_meetings` tool, executed as the calling session and agent.
 The host therefore asserts the vendor tool's own permission on every call, and a grant's fenced rules cover it.
+
+`src/provider/folders.ts` reads the bounded folder and series-rule metadata (`list_folders`, `list_series_rules`) a
+folder preview discloses: the folder name, owner, shared state, member count and labels, sharing block and
+external-company ownership. Every boolean fact and the owner must be present; there are no defaults. Recipients need a
+stable provider id (or email), never a display-name fallback, and labels, membership and confirmation lines are kept
+whole or refused with `TOO_LARGE`. A folder preview never calls a write tool and refuses when the metadata read is
+unavailable, malformed or missing the folder instead of inventing a private target. `src/provider/client.ts` reads the
+exact OpenCode 2.6.7 connection shape: credential id, label, method and `experimental.identity`. The label is mutable
+display text and never binding; `experimental.identity` is the shared sign-in name, not a tenant; the host has no
+credential revision or tenant field, so tenant is captured as null and no verification of either is claimed. Missing
+or incomplete credential evidence is refused. `src/handlers/folder-target.ts` captures that binding plus the folder
+name, owner, complete canonical recipient membership and series id/scope/`starts_from` in every mutation plan; every
+commit, including notes and folder creation, rechecks the credential evidence before writing, after awaited reads and
+after the host resolves the server and tool immediately before dispatch, and folder commits reread the same account's
+metadata and refuse stale, unknown or membership-swapped targets and changed `starts_from` with `PLAN_INVALID` before
+calling a write tool. `"remove_added"` requires the exact `rule_id` so its `starts_from` boundary is bound.
+`src/provider/changes.ts` preserves the provider's applied scope, counts, `incomplete_reason` and other partial-outcome
+facts without copying note or meeting text.
 
 `src/provider/meetings.ts` turns `search_meetings` answers into contract events and builds every answer with the
 contract's own modules:
@@ -68,12 +89,34 @@ cursor carries short tags of what it already accounted for there.
 | `ctx.agent.transform` | `register`'s access rules |
 | `ctx.tool.transform`, `ctx.rpc.register`, `ctx.permission.assert` | `register` only |
 
+## Contract joins
+
+This repository owns the Wispr Flow manifest metadata, provider mapping, handler table, skills and synthetic tests. It
+does not reimplement the shared contract authority:
+
+- **Manifest and consent.** `src/manifest.ts` validates the `capabilities.version: 2` value from the installed
+  `package.json` through the contract's `./manifest` validator; the full and consent hashes are computed by that module.
+- **Reads, binding and scope.** The plugin declares whole-source reads with explicit category and privacy, and
+  refuses an undeclared `scope` or snapshot extra before calling the provider. Grant persistence, tenant/account binding,
+  scope authorisation, privacy decisions and shared consumers remain the shared contract and host boundary;
+  the synthetic tests here do not claim to qualify those consumers.
+- **Execution, journal and confirmation.** Each preview is class `read`, writes nothing and only reads folder
+  metadata for disclosure; each commit takes only `{ planId }` and runs one vendor tool from the plan. Non-local folder
+  commits carry method `effect: ask`; raw MCP write and delete methods carry `effect: ask`, so the vendor's own tool asks
+  every time and the action shows more before the person decides (`read-only` still refuses them, and a commit asks at most once
+  with its fresh inner call id). Durable plan journals, single-use host-signed grants,
+  confirmation, status lookup and crash or uncertain recovery belong to the contract's `register` and the executing host. The plugin keeps no
+  retry loop, background replay or alternate alias path; a failed write says its outcome may be uncertain and keeps its
+  plan spent, while `register` replays a completed plan idempotently. The plugin sends the provider's
+  `confirm_external` flag only when the previewed request carries it.
+- **Conformance and releases.** Conformance/skill checks and release workflows are validated by CI.
+
 ## State and caching
 
 The plugin keeps no content cache and no credential. The consumer owns the cursor and stores it; the plugin binds the
 cursor to the account and refuses one that another account presents. `status` reads the host and the accounts on demand
-and never calls the provider for content. The plugin declares one bus event, `changed`, because its eight writes are
-push.
+and never calls the provider for content. The plugin declares one bus event, `changed`, because its eight typed writes
+emit change nudges after their provider call succeeds.
 
 ## Bundle
 
