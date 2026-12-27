@@ -1,10 +1,17 @@
 /**
- * `accounts_list`: every configured Wispr Flow account alias, in the options' order, without mutating active credentials.
+ * `accounts_list`, `accounts_add` and `accounts_remove`: inspect configured Wispr Flow account aliases and manage
+ * runtime dynamic accounts without restarting the plugin or mutating active credentials.
  *
- * Returns `{ account, server, integrationID?, credentialID?, label?, active }` for every configured alias. Marked
- * untrusted because credential labels are user- or host-supplied strings.
+ * `accounts_list` returns `{ account, server, integrationID?, credentialID?, label?, active }` for every configured
+ * and dynamic alias, marked untrusted because credential labels are user- or host-supplied strings. `accounts_add` and
+ * `accounts_remove` validate strictly against the contract's `ACCOUNTS_ADD_SCHEMA` / `ACCOUNTS_REMOVE_SCHEMA`.
  */
-import { TRUST } from "@we-the-rebel-alliance/plugin-contract/events"
+import {
+  ACCOUNTS_ADD_SCHEMA,
+  ACCOUNTS_REMOVE_SCHEMA,
+  type DynamicAccountErrorCode,
+} from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { SourceError, TRUST, type ErrorCode } from "@we-the-rebel-alliance/plugin-contract/events"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { HandlerRuntime } from "./index.ts"
@@ -36,7 +43,41 @@ export const ACCOUNTS_SCHEMA: JsonSchema = {
   additionalProperties: false,
 }
 
-/** `accounts_list`: list every configured alias with its non-secret label and active state. */
+/** Strict answer schema for `accounts_add`. */
+const ACCOUNTS_ADD_OUTPUT_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    alias: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1 },
+    addedAt: { type: "string", minLength: 1 },
+    label: { type: "string", minLength: 1 },
+    ownerId: { type: "string", minLength: 1 },
+    problems: { type: "array", items: { type: "string" } },
+  },
+  required: ["alias", "name", "addedAt", "problems"],
+  additionalProperties: false,
+}
+
+/** Strict answer schema for `accounts_remove`. */
+const ACCOUNTS_REMOVE_OUTPUT_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    alias: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1 },
+    removed: { type: "boolean", const: true },
+    problems: { type: "array", items: { type: "string" } },
+  },
+  required: ["alias", "name", "removed", "problems"],
+  additionalProperties: false,
+}
+
+function dynamicErrorCode(code: DynamicAccountErrorCode): ErrorCode {
+  if (code === "ACCOUNT_UNKNOWN") return "ACCOUNT_UNKNOWN"
+  if (code === "UNSUPPORTED") return "UNAVAILABLE"
+  return "INPUT_INVALID"
+}
+
+/** `accounts_list`: list every configured and dynamic alias with its non-secret label and active state. */
 export function accountsHandler(runtime: HandlerRuntime): MethodHandler {
   return {
     description:
@@ -51,8 +92,85 @@ export function accountsHandler(runtime: HandlerRuntime): MethodHandler {
       if (extra.length > 0) {
         refuseInput([`accounts_list takes no input fields; remove ${extra.join(", ")}`])
       }
-      const accounts = await Promise.all(runtime.accounts.map((profile) => runtime.provider.accountInfo({ account: profile.alias })))
+      const profiles = runtime.getAccounts?.() ?? runtime.accounts
+      const accounts = await Promise.all(profiles.map((profile) => runtime.provider.accountInfo({ account: profile.alias })))
       return { accounts, trust: TRUST }
+    },
+  }
+}
+
+/** `accounts_add`: add a dynamic Wispr Flow account alias at runtime without restarting the plugin. */
+export function accountsAddHandler(runtime: HandlerRuntime): MethodHandler {
+  return {
+    description:
+      "Add a dynamic Wispr Flow account alias at runtime and register its MCP server without restarting; takes optional alias, profile, label and ownerId. Wispr Flow only.",
+    input: ACCOUNTS_ADD_SCHEMA,
+    output: ACCOUNTS_ADD_OUTPUT_SCHEMA,
+    async run(input) {
+      if (runtime.accountsAdd === undefined) {
+        throw new SourceError({
+          code: "UNAVAILABLE",
+          what: "dynamic accounts are not configured for this runtime",
+          next: "Restart the plugin with host storage support to manage dynamic accounts.",
+        })
+      }
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        refuseInput(["input must be an object"])
+      }
+      const result = await runtime.accountsAdd(input)
+      if (!result.ok) {
+        throw new SourceError({
+          code: dynamicErrorCode(result.code),
+          what: result.what,
+          next: result.next,
+        })
+      }
+      const value = result.value
+      return {
+        alias: value.alias,
+        name: value.name,
+        addedAt: value.addedAt,
+        ...(value.label === undefined ? {} : { label: value.label }),
+        ...(value.ownerId === undefined ? {} : { ownerId: value.ownerId }),
+        problems: [...value.problems],
+      }
+    },
+  }
+}
+
+/** `accounts_remove`: remove a dynamic Wispr Flow account alias at runtime without disturbing sibling accounts. */
+export function accountsRemoveHandler(runtime: HandlerRuntime): MethodHandler {
+  return {
+    description:
+      "Remove a dynamic Wispr Flow account alias at runtime without disturbing other aliases; takes alias. Static options.accounts aliases cannot be removed here. Wispr Flow only.",
+    input: ACCOUNTS_REMOVE_SCHEMA,
+    output: ACCOUNTS_REMOVE_OUTPUT_SCHEMA,
+    async run(input) {
+      if (runtime.accountsRemove === undefined) {
+        throw new SourceError({
+          code: "UNAVAILABLE",
+          what: "dynamic accounts are not configured for this runtime",
+          next: "Restart the plugin with host storage support to manage dynamic accounts.",
+        })
+      }
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        refuseInput(["input must be an object"])
+      }
+      const result = await runtime.accountsRemove({ alias: String(input.alias ?? "") })
+      if (!result.ok) {
+        throw new SourceError({
+          code: dynamicErrorCode(result.code),
+          what: result.what,
+          next: result.next,
+        })
+      }
+      const value = result.value
+      return {
+        alias: value.alias,
+        name: value.name,
+        removed: true as const,
+        problems: [...value.problems],
+      }
     },
   }
 }

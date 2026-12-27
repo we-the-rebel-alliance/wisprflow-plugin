@@ -281,18 +281,25 @@ test("the contract pin every page names is the tag and commit the manifest and l
     readonly packages?: Readonly<Record<string, { readonly version?: string; readonly resolved?: string }>>
   }
   const spec = pkg.devDependencies?.[NAME] ?? ""
-  const tag = /#(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(spec)?.[1] ?? ""
-  assert.notEqual(tag, "", "package.json pins the contract by tag")
+  const pin = /#([0-9a-f]{40}|v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(spec)?.[1] ?? ""
+  assert.notEqual(pin, "", "package.json pins the contract by tag or commit")
   const resolved = lock.packages?.[`node_modules/${NAME}`]?.resolved ?? ""
   const commit = /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#([0-9a-f]{40})$/.exec(resolved)?.[1] ?? ""
   assert.notEqual(commit, "", "the lockfile pins the contract by commit over git+https")
-  assert.equal(lock.packages?.[`node_modules/${NAME}`]?.version, tag.slice(1), "the lockfile resolves the tag's version")
+  const lockVersion = lock.packages?.[`node_modules/${NAME}`]?.version ?? ""
+  assert.notEqual(lockVersion, "", "the lockfile records the contract version")
+  const tag = pin.startsWith("v") ? pin : `v${lockVersion}`
+  if (pin.startsWith("v")) {
+    assert.equal(lockVersion, pin.slice(1), "the lockfile resolves the tag's version")
+  } else {
+    assert.equal(commit, pin, "the lockfile resolves the pinned commit")
+  }
 
   const pages: Readonly<Record<string, readonly string[]>> = {
     "README.md": [tag, commit],
     "docs/reference/contract.md": [tag, commit],
-    "CONTRIBUTING.md": [tag],
-    "NOTICE": [`${tag.slice(1)} (MIT)`],
+    "CONTRIBUTING.md": [pin],
+    "NOTICE": [`${lockVersion} (MIT)`],
   }
   for (const [file, needles] of Object.entries(pages)) {
     const text = read(file)

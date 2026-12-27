@@ -242,6 +242,7 @@ test("the manifest keeps action-backed rows asking and no ask gap on own methods
     const commits = method.commits !== undefined
     const askCommit = manifest.actions.some((action) => action.commit === name && !action.effects.includes("local"))
     if (commits && askCommit) assert.equal(method.effect, "ask", `${name} asks the host`)
+    else if (name === "accounts_add" || name === "accounts_remove") assert.equal(method.effect, "ask", `${name} asks the host before mutating accounts`)
     else if (method.plans === true || commits) assert.equal(method.effect, undefined, `${name} keeps no unneeded narrowing`)
     else assert.equal(method.effect, undefined, `${name} own read has no narrowing`)
   }

@@ -21,7 +21,7 @@ const LIVE = JSON.parse(readFileSync(new URL("../fixtures/live-tools.json", impo
 const MCP_TOOLS = LIVE.tools.map((tool) => tool.name)
 
 /** The plugin's own methods, which have a handler and are not the vendor's tools. */
-const OWN = ["accounts_list", "calendar_agenda", "events_list", "probe", "status"]
+const OWN = ["accounts_add", "accounts_list", "accounts_remove", "calendar_agenda", "events_list", "probe", "status"]
 
 /** The eight preview and commit pairs, by the write each commits. */
 const PAIRS: readonly (readonly [string, string, string])[] = [
@@ -41,7 +41,7 @@ const COMMIT_METHODS = PAIRS.map(([, commit]) => commit)
 test("the package and the manifest share one name", () => {
   assert.equal(manifest.plugin.name, "wisprflow")
   assert.equal(packageName, "@we-the-rebel-alliance/wisprflow-plugin")
-  assert.equal(version, "0.0.0-beta.4")
+  assert.equal(version, "0.0.0-beta.5")
   assert.equal(manifest.version, 2)
   assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
   assert.equal(checkManifest(manifest).ok, true)
@@ -61,9 +61,9 @@ test("the live capture holds all 26 tools, and every declared pass-through tool 
   assert.deepEqual(declared, [...MCP_TOOLS].sort(), "every pass-through tool the manifest declares is one the server lists")
 })
 
-test("the methods table classifies all 47 callables, including every pass-through tool", () => {
+test("the methods table classifies all 49 callables, including every pass-through tool", () => {
   const names = Object.keys(manifest.methods)
-  assert.equal(names.length, 47)
+  assert.equal(names.length, 49)
   assert.deepEqual(
     names.filter((name) => !name.startsWith("mcp:") && !PLAN_METHODS.includes(name) && !COMMIT_METHODS.includes(name)).sort(),
     [...OWN].sort(),
@@ -107,6 +107,7 @@ test("the methods table classifies all 47 callables, including every pass-throug
     if (name === "events_list" || name === "probe" || name === "calendar_agenda" || PLAN_METHODS.includes(name)) assert.equal(method.accounts, "optional", name)
     else assert.ok(method.accounts === undefined || method.accounts === "none", name)
     if (name.startsWith("mcp:")) assert.equal(method.class, WRITES[name] ?? "read", `${name}'s class is stated`)
+    else if (name === "accounts_add" || name === "accounts_remove") assert.equal(method.class, "admin", name)
     else if (!COMMIT_METHODS.includes(name)) assert.equal(method.class, "read", name)
   }
 
@@ -115,6 +116,8 @@ test("the methods table classifies all 47 callables, including every pass-throug
     .map(([name]) => name)
     .sort()
   assert.deepEqual(asking, [
+    "accounts_add",
+    "accounts_remove",
     "commit_folder_add_meeting",
     "commit_folder_add_series",
     "commit_folder_remove_meeting",

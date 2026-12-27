@@ -132,23 +132,15 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
     rmSync(ROOT, { recursive: true, force: true })
   })
 
-  test("every shipped skill is registered", { timeout: 30_000 }, async () => {
+  test("shipped skills stay quiet while no account is connected", { timeout: 30_000 }, async () => {
     const expected = expectedSkills()
     const { data } = await client.skill.list({ location })
-    const listed = new Map(data.map((skill) => [skill.id, skill]))
-    for (const expectedSkill of expected) {
-      const { name, description } = expectedSkill
-      const skill = listed.get(name)
-      assert.ok(skill, `skills/${name}/SKILL.md is registered as ${name}; the host lists ${[...listed.keys()].join(", ") || "nothing"}`)
-      assert.equal(skill.name, name)
-      assert.equal(skill.description, description, `${name} keeps the description its SKILL.md declares`)
-      assert.notEqual(skill.description.trim(), "", `${name} has a non-empty description`)
-      assert.doesNotMatch(skill.description, /^[>|][+-]?\d*$/, `${name} has a real description, not a block marker`)
-      assert.ok(skill.content.length > 0, `${name} keeps its content`)
-      assert.ok(skill.path.endsWith(`/skills/${name}/SKILL.md`), `${name} keeps its file, not another skill's: ${skill.path}`)
-    }
     const expectedNames = expected.map((skill) => skill.name)
-    assert.deepEqual([...listed.keys()].filter((id) => expectedNames.includes(id)).sort(), expectedNames)
+    assert.deepEqual(
+      data.map((skill) => skill.id).filter((id) => expectedNames.includes(id)),
+      [],
+      "no Wispr Flow skill is registered before an account is ready",
+    )
   })
 
   test("the plugin tools and the default access rules are on every built-in agent", { timeout: 30_000 }, async () => {
@@ -173,9 +165,9 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
       ["build", "compaction", "explore", "general", "plan", "summary", "title"],
     )
     const generated = rulesFor(manifest, "all", ["default"])
-    // One generated rule per method: the five reads, the eight plans, the eight commits and the 26 pass-through tools.
+    // One generated rule per method: the seven own methods, the eight plans, the eight commits and the 26 pass-through tools.
     const rules = Object.keys(manifest.methods).length
-    assert.equal(rules, 47)
+    assert.equal(rules, 49)
     assert.equal(generated.length, rules, "every method has one generated access rule")
     for (const agent of guarded) {
       for (const rule of generated) assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
@@ -207,7 +199,7 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
     const status = answer.output as StatusAnswer
     assert.ok(status, "status answers")
     assert.equal(status.name, "wisprflow")
-    assert.equal(status.version, "0.0.0-beta.4")
+    assert.equal(status.version, "0.0.0-beta.5")
     assert.deepEqual(status.host, {
       version: VERSION,
       range: "2.6.7",

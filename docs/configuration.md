@@ -8,6 +8,7 @@ The options and their defaults, generated from `capabilities.options`.
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
 | `accounts` | object | none | One profile per account alias. Each alias signs in to its own Wispr Flow MCP server. |
 | `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
+| `oauth` | object | none |  |
 <!-- /generated:configuration -->
 
 ## Configure two accounts

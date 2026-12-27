@@ -8,10 +8,18 @@
  * The eight Wispr Flow writes are a preview and a commit each: the preview is a `read` that writes nothing, and the
  * commit runs one vendor tool from the plan its preview answered.
  */
-import type { AccountProfile } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import type {
+  AccountProfile,
+  AccountStatus,
+  DynamicAccountAddInput,
+  DynamicAccountAddOutput,
+  DynamicAccountRemoveInput,
+  DynamicAccountRemoveOutput,
+  DynamicAccountResult,
+} from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
-import { accountsHandler } from "./accounts.ts"
+import { accountsAddHandler, accountsHandler, accountsRemoveHandler } from "./accounts.ts"
 import { calendarAgendaHandler } from "./calendar-agenda.ts"
 import { eventsListHandler } from "./events-list.ts"
 import { commitFolderAddMeetingHandler, planFolderAddMeetingHandler } from "./folder-add-meeting.ts"
@@ -40,6 +48,14 @@ export interface HandlerRuntime {
   readonly hostVersion: string
   /** The accounts the options declare, in their order. */
   readonly accounts: readonly AccountProfile[]
+  /** Optional live account list reader reflecting dynamically added or removed aliases. */
+  readonly getAccounts?: () => readonly AccountProfile[]
+  /** Optional callback invoked whenever status checks observe account states (used for quiet skill gating). */
+  readonly onStatusChange?: (accounts: readonly AccountStatus[]) => Promise<void> | void
+  /** Optional dynamic account add handler backed by `createDynamicAccountsManager`. */
+  readonly accountsAdd?: (input?: DynamicAccountAddInput) => Promise<DynamicAccountResult<DynamicAccountAddOutput>>
+  /** Optional dynamic account remove handler backed by `createDynamicAccountsManager`. */
+  readonly accountsRemove?: (input: DynamicAccountRemoveInput) => Promise<DynamicAccountResult<DynamicAccountRemoveOutput>>
   /** What registering the MCP servers could not do, for `status`. */
   readonly accountProblems: readonly string[]
   readonly provider: Provider
@@ -52,6 +68,8 @@ export function handlersFor(runtime: HandlerRuntime): HandlerTable {
   return {
     status: statusHandler(runtime),
     accounts_list: accountsHandler(runtime),
+    accounts_add: accountsAddHandler(runtime),
+    accounts_remove: accountsRemoveHandler(runtime),
     probe: probeHandler(runtime),
     events_list: eventsListHandler(runtime),
     calendar_agenda: calendarAgendaHandler(runtime),

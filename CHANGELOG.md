@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.0-beta.5 (2026-12-27)
+
+- **Contract:** pins `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.4`, commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`.
+- **OAuth redirect configuration:** adds `options.oauth` validation accepting `redirectUri` and optional `clientId`, forwarding only `redirect_uri` to the MCP server configuration for dynamic client registration.
+- **Quiet skills:** gates skill registration with `createQuietSurface` so skills register when at least one account reports `ready` and unregister when accounts disconnect.
+- **Dynamic accounts:** adds `accounts_add` and `accounts_remove` on the primary `wisprflow` RPC with `class: "admin"`, `effect: "ask"`, and `accounts: "none"`, backed by `createDynamicAccountsManager` under `"accounts.dynamic.v1"`.
+- **Conformance:** adds `ownerSwap` and `isolation` cases to `fixtures/conformance.json`.
+- **Status and signal:** reports non-pending, non-connected, non-`needs_auth` MCP server states distinctly instead of collapsing them to connecting, and reuses the single server listing fetch in `signal()`.
+
 ## 0.0.0-beta.4 (2026-12-27)
 
 - Maps read-tool authentication failures (`401`, `Unauthorized`, sign-in required) to `NEEDS_SIGN_IN` with `/mcps` and `opencode mcp auth <server>` guidance, and rate-limit failures (`429`, `too many requests`, `rate limit`) to `RATE_LIMITED` with optional `retryAfterSec` parsed from `Retry-After` and clamped to 1 to 3,600 seconds. Write tools continue to report uncertain `UNAVAILABLE` errors with no automatic retry.

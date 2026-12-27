@@ -178,17 +178,7 @@ test("the packed tarball installs and starts in OpenCode 2.6.7", { timeout: 300_
 
     const shipped = join(installed, "skills")
     assert.deepEqual(readdirSync(shipped).sort(), ["wisprflow", "wisprflow-meeting-brief"])
-    const skills = await until("the packed skills are registered", async () => {
-      const { body } = await request("GET", "/api/skill")
-      const data = (Array.isArray(body) ? body : (body.data ?? [])) as { id?: string; name?: string; description?: string; content?: string }[]
-      const ids = new Set(data.map((item) => item.id ?? item.name))
-      return ids.has("wisprflow") && ids.has("wisprflow-meeting-brief") ? data : undefined
-    })
     for (const name of ["wisprflow", "wisprflow-meeting-brief"]) {
-      const skill = skills.find((item) => (item.id ?? item.name) === name)
-      assert.ok(skill !== undefined)
-      assert.ok((skill.description ?? "").length > 0)
-      assert.ok((skill.content ?? "").length > 0)
       assert.ok(readFileSync(join(shipped, name, "SKILL.md"), "utf8").includes(name))
     }
 
@@ -199,6 +189,12 @@ test("the packed tarball installs and starts in OpenCode 2.6.7", { timeout: 300_
     })
     assert.equal(server_.name, "wisprflow")
 
+    const skillRes = await request("GET", "/api/skill")
+    const skillData = (Array.isArray(skillRes.body) ? skillRes.body : (skillRes.body.data ?? [])) as { id?: string; name?: string }[]
+    const skillIds = new Set(skillData.map((item) => item.id ?? item.name))
+    assert.equal(skillIds.has("wisprflow"), false, "wisprflow skill stays quiet while disconnected")
+    assert.equal(skillIds.has("wisprflow-meeting-brief"), false, "wisprflow-meeting-brief skill stays quiet while disconnected")
+
     const created = await request("POST", "/api/session", { agent: "build" })
     const sessionID = (created.body.id ?? (created.body.data as Record<string, unknown> | undefined)?.id) as string | undefined
     assert.ok(typeof sessionID === "string" && sessionID.length > 0, JSON.stringify(created.body))
@@ -208,7 +204,7 @@ test("the packed tarball installs and starts in OpenCode 2.6.7", { timeout: 300_
     assert.equal(status.ok, true, JSON.stringify(status.body))
     const output = status.body.output as Record<string, unknown>
     assert.equal(output.name, "wisprflow")
-    assert.equal(output.version, "0.0.0-beta.4")
+    assert.equal(output.version, "0.0.0-beta.5")
     assert.deepEqual(output.host, {
     version: VERSION,
     range: "2.6.7",
