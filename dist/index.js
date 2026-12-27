@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/wisprflow-plugin 0.0.0-beta.6. Built by scripts/bundle.mjs; do not edit.
+// @we-the-rebel-alliance/wisprflow-plugin 0.0.0-beta.7. Built by scripts/bundle.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -30419,7 +30419,7 @@ async function registerMcpAccounts(context, manifest2, options, hooks = {}) {
   if (!oauthChecked.ok) {
     throw new Error(`OPTIONS_INVALID: ${oauthChecked.problems.join("; ")}. Next step: fix options.oauth.`);
   }
-  const oauth = oauthChecked.value === void 0 ? {} : openCodeOAuthConfig({ redirectUri: oauthChecked.value.redirectUri });
+  const oauth = oauthChecked.value === void 0 ? {} : openCodeOAuthConfig(oauthChecked.value);
   const manager = createDynamicAccountsManager(context, {
     manifest: manifest2,
     options,

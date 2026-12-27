@@ -41,7 +41,7 @@ const COMMIT_METHODS = PAIRS.map(([, commit]) => commit)
 test("the package and the manifest share one name", () => {
   assert.equal(manifest.plugin.name, "wisprflow")
   assert.equal(packageName, "@we-the-rebel-alliance/wisprflow-plugin")
-  assert.equal(version, "0.0.0-beta.6")
+  assert.equal(version, "0.0.0-beta.7")
   assert.equal(manifest.version, 2)
   assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
   assert.equal(checkManifest(manifest).ok, true)
