@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.4 (2026-12-27)
+
+- Maps read-tool authentication failures (`401`, `Unauthorized`, sign-in required) to `NEEDS_SIGN_IN` with `/mcps` and `opencode mcp auth <server>` guidance, and rate-limit failures (`429`, `too many requests`, `rate limit`) to `RATE_LIMITED` with optional `retryAfterSec` parsed from `Retry-After` and clamped to 1 to 3,600 seconds. Write tools continue to report uncertain `UNAVAILABLE` errors with no automatic retry.
+- Splits meeting summaries longer than 4,096 characters across `text` and up to 20 `sections[]` chunks (`Summary (part 2)`, `Summary (part 3)`, ...), preferring a newline or whitespace boundary at or after character 3,000, and screens the full summary for secrets. Short summaries omit `sections`.
+- Raises `wisprflow.meetings` `maxBytes` to 262,144 bytes while keeping snapshot sources at 65,536 bytes.
+
 ## 0.0.0-beta.3 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.

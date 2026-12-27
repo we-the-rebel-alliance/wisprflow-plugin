@@ -212,6 +212,73 @@ test("a tool failure is UNAVAILABLE, with its first line redacted and no second 
   assert.ok(!message.includes("second line"))
 })
 
+test("a read tool returning 401 or unauthorized maps to NEEDS_SIGN_IN with sign-in instructions", async () => {
+  for (const reason of ["HTTP 401 Unauthorized", "request needs auth", "session needs sign-in"]) {
+    const { provider } = providerFor(fakeHost({ fail: { work: reason } }))
+    const error = await provider
+      .page({ account: "work", input: { since: "2026-11-01" }, now: NOW, call: call() })
+      .then(() => undefined, (caught: unknown) => caught)
+    assert.ok(error instanceof SourceError, reason)
+    assert.equal(error.code, "NEEDS_SIGN_IN", reason)
+    assert.equal(error.next, "Open /mcps, choose wisprflow-work and sign in, or run: opencode mcp auth wisprflow-work", reason)
+  }
+})
+
+test("a read tool returning 429 maps to RATE_LIMITED with optional clamped Retry-After seconds", async () => {
+  const withoutHeader = providerFor(fakeHost({ fail: { work: "HTTP 429 Too Many Requests" } })).provider
+  const errNoRetry = await withoutHeader
+    .page({ account: "work", input: { since: "2026-11-01" }, now: NOW, call: call() })
+    .then(() => undefined, (caught: unknown) => caught)
+  assert.ok(errNoRetry instanceof SourceError)
+  assert.equal(errNoRetry.code, "RATE_LIMITED")
+  assert.equal(errNoRetry.retryAfterSec, undefined)
+
+  for (const [reason, expected, waitText] of [
+    ["rate limit exceeded\nRetry-After: 45", 45, "Wait 45 seconds,"],
+    ["rate_limit_exceeded\nRetry-After: 1", 1, "Wait 1 second,"],
+    ["HTTP 429 retry-after=0", 1, "Wait 1 second,"],
+    ["too many requests; retry after 9999", 3600, "Wait 3600 seconds,"],
+    ["status 429\nRetry-After: 5", 5, "Wait 5 seconds,"],
+  ] as const) {
+    const { provider } = providerFor(fakeHost({ fail: { work: reason } }))
+    const error = await provider
+      .page({ account: "work", input: { since: "2026-11-01" }, now: NOW, call: call() })
+      .then(() => undefined, (caught: unknown) => caught)
+    assert.ok(error instanceof SourceError, reason)
+    assert.equal(error.code, "RATE_LIMITED", reason)
+    assert.equal(error.retryAfterSec, expected, reason)
+    assert.ok(error.next.startsWith(waitText), `${reason}: expected "${waitText}" in "${error.next}"`)
+  }
+})
+
+test("stack-trace line numbers like :401: or :429: do not misclassify a generic tool failure", async () => {
+  for (const reason of [
+    "internal error\n    at handler (/app/client.js:401:12)",
+    "internal error\n    at fetch (/app/client.js:429:5)",
+  ]) {
+    const { provider } = providerFor(fakeHost({ fail: { work: reason } }))
+    const error = await provider
+      .page({ account: "work", input: { since: "2026-11-01" }, now: NOW, call: call() })
+      .then(() => undefined, (caught: unknown) => caught)
+    assert.ok(error instanceof SourceError, reason)
+    assert.equal(error.code, "UNAVAILABLE", reason)
+    assert.equal(error.retryAfterSec, undefined, reason)
+  }
+})
+
+test("a write tool failing with 401 or 429 stays UNAVAILABLE with no automatic retry guidance", async () => {
+  for (const reason of ["HTTP 401 Unauthorized", "HTTP 429 Too Many Requests; Retry-After: 30"]) {
+    const { provider } = providerFor(fakeHost({ writeFail: { work: reason } }))
+    const error = await provider
+      .call({ account: "work", tool: "add_to_meeting_notes", request: { meeting_id: "w-01", text: "## Notes" }, call: call() })
+      .then(() => undefined, (caught: unknown) => caught)
+    assert.ok(error instanceof SourceError, reason)
+    assert.equal(error.code, "UNAVAILABLE", reason)
+    assert.equal(error.retryAfterSec, undefined, reason)
+    assert.match(error.next, /^Do not retry automatically:/)
+  }
+})
+
 test("status never throws, even when the host cannot list its servers", async () => {
   const host: Host = {
     tools: async () => [],

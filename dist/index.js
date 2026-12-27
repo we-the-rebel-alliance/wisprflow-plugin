@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/wisprflow-plugin 0.0.0-beta.3. Built by scripts/bundle.mjs; do not edit.
+// @we-the-rebel-alliance/wisprflow-plugin 0.0.0-beta.4. Built by scripts/bundle.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -28677,7 +28677,8 @@ import { randomUUID as randomUUID5 } from "node:crypto";
 // src/provider/meetings.ts
 import { createHash as createHash7 } from "node:crypto";
 var SOURCE2 = "wisprflow";
-var MAX_BYTES2 = 65536;
+var MAX_BYTES2 = 262144;
+var SNAPSHOT_MAX_BYTES = 65536;
 var SETTLE_MS = 2 * 36e5;
 var VISIBLE_MS = 30 * 864e5;
 var MARGIN_MS = 864e5;
@@ -28803,7 +28804,42 @@ var actorID = (attendee) => {
   if (attendee.email) return `mailto:${attendee.email}`;
   return `name:${encodeURIComponent((attendee.name ?? "").replace(/\s+/g, " "))}`;
 };
+var SUMMARY_CHUNK = EVENT_LIMITS.text;
+var SUMMARY_MIN_BREAK = 3e3;
+var cleanSummary = (summary) => (summary ?? "").replaceAll("\0", "");
+function safeCut(value, max) {
+  if (max <= 0) return 0;
+  if (value.length <= max) return value.length;
+  const code = value.charCodeAt(max - 1);
+  return code >= 55296 && code <= 56319 ? max - 1 : max;
+}
+function summaryBreak(value, max) {
+  if (value.length <= max) return value.length;
+  const slice = value.slice(0, max);
+  const newline = slice.lastIndexOf("\n");
+  if (newline >= SUMMARY_MIN_BREAK) return newline + 1;
+  const space = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("	"), slice.lastIndexOf("\r"));
+  if (space >= SUMMARY_MIN_BREAK) return space + 1;
+  return safeCut(value, max);
+}
+function splitSummary(summary) {
+  const cleaned = cleanSummary(summary);
+  if (cleaned.length <= SUMMARY_CHUNK) return { text: cleaned };
+  const firstEnd = summaryBreak(cleaned, SUMMARY_CHUNK);
+  const text6 = cleaned.slice(0, firstEnd);
+  const sections = [];
+  let offset = firstEnd;
+  while (offset < cleaned.length && sections.length < EVENT_LIMITS.sections) {
+    const rest = cleaned.slice(offset);
+    const end = sections.length === EVENT_LIMITS.sections - 1 ? rest.length <= SUMMARY_CHUNK ? rest.length : safeCut(rest, SUMMARY_CHUNK) : summaryBreak(rest, SUMMARY_CHUNK);
+    const chunk = rest.slice(0, end);
+    if (chunk.length > 0) sections.push({ heading: `Summary (part ${sections.length + 2})`, text: chunk });
+    offset += end;
+  }
+  return sections.length === 0 ? { text: text6 } : { text: text6, sections };
+}
 function toEvent(meeting, account) {
+  const { text: text6, sections } = splitSummary(meeting.summary);
   return makeEvent({
     source: SOURCE2,
     account,
@@ -28816,7 +28852,8 @@ function toEvent(meeting, account) {
       ...meeting.attendees.map((attendee) => ({ role: "attendee", id: actorID(attendee), ...attendee.name ? { name: attendee.name } : {} }))
     ],
     title: meeting.title,
-    text: meeting.summary ?? "",
+    text: text6,
+    ...sections === void 0 ? {} : { sections },
     url: meeting.url ?? null,
     labels: [...meeting.shared ? ["shared"] : [], ...meeting.transcript ? ["transcript"] : []],
     ids: { meetingId: meeting.id }
@@ -28871,10 +28908,25 @@ async function listEvents(search, owner, account, packageName2, input, now) {
   }
   const candidates = before(stop);
   const chosen = candidates.slice(0, request.limit);
-  const screened = screenEvents(chosen.map((meeting) => toEvent(meeting, account)));
+  const index = new Map(chosen.map((meeting, position2) => [meeting.id, position2]));
+  const summaryById = new Map(chosen.map((meeting) => [meeting.id, cleanSummary(meeting.summary)]));
+  const rawScreened = screenEvents(chosen.map((meeting) => toEvent(meeting, account)));
+  const overflowRefused = [];
+  const keptEvents = rawScreened.events.filter((event) => {
+    const cleaned = summaryById.get(event.external_id) ?? "";
+    if (cleaned.length <= SUMMARY_CHUNK) return true;
+    const kinds = secretKinds(cleaned);
+    if (kinds.length === 0) return true;
+    const detail2 = `holds a secret (${kinds.join(", ")})`;
+    overflowRefused.push({ external_id: event.external_id, reason: "secret", detail: detail2.slice(0, safeCut(detail2, EVENT_LIMITS.detail)) });
+    return false;
+  });
+  const allRefused = [...rawScreened.refused, ...overflowRefused].sort(
+    (a, b) => (index.get(a.external_id) ?? Number.POSITIVE_INFINITY) - (index.get(b.external_id) ?? Number.POSITIVE_INFINITY)
+  );
+  const screened = { events: keptEvents, refused: allRefused };
   const fits = fitPage(screened.events, request.limit, MAX_BYTES2);
   const page = screened.events.slice(0, fits);
-  const index = new Map(chosen.map((meeting, position2) => [meeting.id, position2]));
   const lastListed = page[fits - 1];
   const last = fits === screened.events.length ? chosen.length - 1 : lastListed === void 0 ? -1 : index.get(lastListed.external_id) ?? -1;
   const refused = screened.refused.filter((entry) => (index.get(entry.external_id) ?? Number.POSITIVE_INFINITY) <= last);
@@ -28952,7 +29004,7 @@ async function meetingsList(search, account, input, now) {
     asOf: new Date(now).toISOString(),
     trust: "untrusted"
   };
-  while (items.length > 0 && new TextEncoder().encode(JSON.stringify(answer)).length > MAX_BYTES2) items.pop();
+  while (items.length > 0 && new TextEncoder().encode(JSON.stringify(answer)).length > SNAPSHOT_MAX_BYTES) items.pop();
   return answer;
 }
 
@@ -29172,6 +29224,9 @@ var WRITE_TOOLS = /* @__PURE__ */ new Set([
   "stop_adding_series_to_folder"
 ]);
 var WRITE_FAILED_NEXT = "Do not retry automatically: the change may or may not have been applied. Check the folder, meeting or rule state, then ask the person before a new preview.";
+var AUTH_ERROR = /needs? (?:auth|sign-in)|needs_sign_in|unauthori[sz]ed|(?<!:)\b401\b(?!:)/i;
+var RATE_LIMIT_ERROR = /(?<!:)\b429\b(?!:)|too many requests|rate[-_ ]limit/i;
+var RETRY_AFTER = /retry[- ]after[:= ]+(\d+)/i;
 function toolFor(host2, name, call, tool, verify3, mcpAllowance) {
   let found;
   return async (input) => {
@@ -29203,11 +29258,36 @@ function toolFor(host2, name, call, tool, verify3, mcpAllowance) {
       return resultData(result);
     } catch (error2) {
       if (call.signal.aborted || error2 instanceof SourceError) throw error2;
-      const line = redactReason(reasonOf3(error2).split(/\r?\n/, 1)[0] ?? "no reason given");
+      const raw = reasonOf3(error2);
+      const line = redactReason(raw.split(/\r?\n/, 1)[0] ?? "no reason given");
+      if (WRITE_TOOLS.has(tool)) {
+        throw new SourceError({
+          code: "UNAVAILABLE",
+          what: `${tool} failed: ${line}`,
+          next: WRITE_FAILED_NEXT
+        });
+      }
+      if (AUTH_ERROR.test(raw)) {
+        throw new SourceError({
+          code: "NEEDS_SIGN_IN",
+          what: `the ${name} MCP server needs a sign-in`,
+          next: SIGN_IN(name)
+        });
+      }
+      if (RATE_LIMIT_ERROR.test(raw)) {
+        const match = RETRY_AFTER.exec(raw);
+        const retryAfterSec = match === null ? void 0 : Math.min(3600, Math.max(1, Number.parseInt(match[1] ?? "1", 10)));
+        throw new SourceError({
+          code: "RATE_LIMITED",
+          what: `${tool} was rate limited: ${line}`,
+          next: retryAfterSec === void 0 ? "Wait a minute, then retry with fewer, narrower calls." : `Wait ${retryAfterSec} second${retryAfterSec === 1 ? "" : "s"}, then retry with fewer, narrower calls.`,
+          ...retryAfterSec === void 0 ? {} : { retryAfterSec }
+        });
+      }
       throw new SourceError({
         code: "UNAVAILABLE",
         what: `${tool} failed: ${line}`,
-        next: WRITE_TOOLS.has(tool) ? WRITE_FAILED_NEXT : "Call again; if it keeps failing, read the plugin's status."
+        next: "Call again; if it keeps failing, read the plugin's status."
       });
     } finally {
       release?.();

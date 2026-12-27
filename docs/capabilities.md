@@ -108,7 +108,7 @@ Every method, source, action and bus event the manifest declares.
 - **`calendar_agenda`** reads the `wisprflow.calendar` snapshot: the next 24 hours of upcoming meetings on one
   account's calendar, as the contract's `agenda` output, soonest first. An event without an id or a start is left out,
   an event whose title, place, calendar or link holds a secret is left out, and the answer fits 64 KB.
-- **The sources** are `wisprflow.meetings` (events: `meeting`, category `meeting`, private, free, 64 KB per page),
+- **The sources** are `wisprflow.meetings` (events: `meeting`, category `meeting`, private, free, 256 KB per page),
   `wisprflow.meetings.list` (snapshot: the `list` shape, category `meeting`, private, free, 64 KB per answer) and
   `wisprflow.calendar` (snapshot: the `agenda` shape, category `calendar`, private, free, 64 KB per answer). All three
   are whole-source reads. No source declares a `scope` filter: `events_list` refuses `scope`, its list snapshot refuses

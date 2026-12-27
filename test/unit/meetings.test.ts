@@ -443,3 +443,101 @@ test("the cursor stays small with many meetings behind it, and still lists each 
   const settled = busy.filter((meeting) => Date.parse(meeting.start_time) <= NOW - SETTLE_MS).map((meeting) => meeting.id)
   assert.deepEqual(listed, settled)
 })
+
+test("a long summary is preserved across text and sections, while a short summary omits sections", async () => {
+  const exactSummary = "a".repeat(6_000)
+  const boundarySummary = `${"b".repeat(3_500)}\n${"c".repeat(2_499)}`
+  const shortSummary = "d".repeat(EVENT_LIMITS.text)
+  const hugeSummary = "e".repeat(90_000)
+  const secretOverflow = `${"f".repeat(4_200)} ${["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_")}`
+  const meetings: Meeting[] = [
+    { id: "m-short", title: "Short", start_time: "2026-11-10T09:00:00Z", summary: shortSummary },
+    { id: "m-exact", title: "Exact", start_time: "2026-11-10T10:00:00Z", summary: exactSummary },
+    { id: "m-boundary", title: "Boundary", start_time: "2026-11-10T11:00:00Z", summary: boundarySummary },
+    { id: "m-huge", title: "Huge", start_time: "2026-11-10T12:00:00Z", summary: hugeSummary },
+    { id: "m-secret", title: "Secret overflow", start_time: "2026-11-10T13:00:00Z", summary: secretOverflow },
+  ]
+  const page = await list(wisprflow(10, meetings))({ since: "2026-11-10", limit: 10 })
+  assert.equal(resultProblems(page, 10, MAX_BYTES).length, 0)
+
+  const byId = new Map(page.events.map((event) => [event.external_id, event]))
+  const shortEvent = byId.get("m-short")
+  assert.ok(shortEvent !== undefined)
+  assert.equal(shortEvent.text, shortSummary)
+  assert.equal(Object.hasOwn(shortEvent, "sections"), false)
+
+  const exactEvent = byId.get("m-exact")
+  assert.ok(exactEvent !== undefined)
+  assert.equal(exactEvent.text.length, 4_096)
+  assert.deepEqual(exactEvent.sections?.map((section) => section.heading), ["Summary (part 2)"])
+  assert.equal(exactEvent.text + (exactEvent.sections?.map((section) => section.text).join("") ?? ""), exactSummary)
+
+  const boundaryEvent = byId.get("m-boundary")
+  assert.ok(boundaryEvent !== undefined)
+  assert.equal(boundaryEvent.text.length, 3_500)
+  assert.deepEqual(boundaryEvent.sections?.map((section) => section.heading), ["Summary (part 2)"])
+  assert.equal(`${boundaryEvent.text}\n${boundaryEvent.sections?.[0]?.text ?? ""}`, boundarySummary)
+
+  const hugeEvent = byId.get("m-huge")
+  assert.ok(hugeEvent !== undefined)
+  assert.equal(hugeEvent.text.length, 4_096)
+  assert.equal(hugeEvent.sections?.length, EVENT_LIMITS.sections)
+  assert.equal(hugeEvent.sections?.[0]?.heading, "Summary (part 2)")
+  assert.equal(hugeEvent.sections?.[EVENT_LIMITS.sections - 1]?.heading, "Summary (part 21)")
+  assert.ok(hugeEvent.sections?.every((section) => section.text.length <= EVENT_LIMITS.text))
+
+  assert.equal(byId.has("m-secret"), false)
+  assert.deepEqual(page.refused?.map((entry) => entry.external_id), ["m-secret"])
+})
+
+test("overflow summaries strip NUL bytes before splitting and screening, keep pairs intact, and preserve refusal order", async () => {
+  const nulToken = ["ghp", "\0A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_")
+  const nulBearer = ["Bearer", "\0AbCdEf1234567890GhIj"].join(" ")
+  const splitToken = ["Q9w8E7r6T5y4U3i2O1p0", "Z1x2C3v4"].join("")
+  const straddlingSecret = `${"a".repeat(4_085)} api_key = ${splitToken}`
+  const nulAtLimit = `${"b".repeat(EVENT_LIMITS.text)}\0`
+  const exact4097 = "c".repeat(EVENT_LIMITS.text + 1)
+  const surrogateSplit = `${"d".repeat(EVENT_LIMITS.text - 1)}\u{1F600}${"e".repeat(100)}`
+  const meetings: Meeting[] = [
+    { id: "m-nul-token", title: "NUL token", start_time: "2026-11-11T09:00:00Z", summary: `${"x".repeat(4_200)} ${nulToken}` },
+    { id: "m-nul-limit", title: "NUL at limit", start_time: "2026-11-11T10:00:00Z", summary: nulAtLimit },
+    { id: "m-straddle", title: "Straddle", start_time: "2026-11-11T11:00:00Z", summary: straddlingSecret },
+    { id: "m-title-secret", title: SECRET.title, start_time: "2026-11-11T12:00:00Z", summary: "ok" },
+    { id: "m-nul-bearer", title: "NUL bearer", start_time: "2026-11-11T13:00:00Z", summary: `${"y".repeat(4_200)} ${nulBearer}` },
+    { id: "m-4097", title: "Exact 4097", start_time: "2026-11-11T14:00:00Z", summary: exact4097 },
+    { id: "m-surrogate", title: "Surrogate", start_time: "2026-11-11T15:00:00Z", summary: surrogateSplit },
+  ]
+  const page = await list(wisprflow(10, meetings))({ since: "2026-11-11", limit: 10 })
+  assert.equal(resultProblems(page, 10, MAX_BYTES).length, 0)
+
+  const byId = new Map(page.events.map((event) => [event.external_id, event]))
+  assert.equal(byId.has("m-nul-token"), false)
+  assert.equal(byId.has("m-straddle"), false)
+  assert.equal(byId.has("m-title-secret"), false)
+  assert.equal(byId.has("m-nul-bearer"), false)
+  assert.deepEqual(
+    page.refused?.map((entry) => [entry.external_id, entry.reason]),
+    [
+      ["m-nul-token", "secret"],
+      ["m-straddle", "secret"],
+      ["m-title-secret", "secret"],
+      ["m-nul-bearer", "secret"],
+    ],
+  )
+
+  const nulLimitEvent = byId.get("m-nul-limit")
+  assert.ok(nulLimitEvent !== undefined)
+  assert.equal(nulLimitEvent.text, "b".repeat(EVENT_LIMITS.text))
+  assert.equal(Object.hasOwn(nulLimitEvent, "sections"), false)
+
+  const exact4097Event = byId.get("m-4097")
+  assert.ok(exact4097Event !== undefined)
+  assert.equal(exact4097Event.text.length, EVENT_LIMITS.text)
+  assert.deepEqual(exact4097Event.sections?.map((section) => [section.heading, section.text]), [["Summary (part 2)", "c"]])
+
+  const surrogateEvent = byId.get("m-surrogate")
+  assert.ok(surrogateEvent !== undefined)
+  assert.equal(surrogateEvent.text.length, EVENT_LIMITS.text - 1)
+  assert.equal(surrogateEvent.sections?.[0]?.text.startsWith("\u{1F600}"), true)
+  assert.equal(surrogateEvent.text + (surrogateEvent.sections?.[0]?.text ?? ""), surrogateSplit)
+})

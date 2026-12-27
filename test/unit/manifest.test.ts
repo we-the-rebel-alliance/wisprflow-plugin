@@ -41,7 +41,7 @@ const COMMIT_METHODS = PAIRS.map(([, commit]) => commit)
 test("the package and the manifest share one name", () => {
   assert.equal(manifest.plugin.name, "wisprflow")
   assert.equal(packageName, "@we-the-rebel-alliance/wisprflow-plugin")
-  assert.equal(version, "0.0.0-beta.3")
+  assert.equal(version, "0.0.0-beta.4")
   assert.equal(manifest.version, 2)
   assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
   assert.equal(checkManifest(manifest).ok, true)
@@ -227,7 +227,7 @@ test("the three sources name their method, category, privacy, service, size and 
     assert.equal(source?.cadence?.suggestMinutes, 5)
     assert.equal(source?.private, true)
     assert.equal(source?.cost?.class, "free")
-    assert.equal(source?.maxBytes, 65_536)
+    assert.equal(source?.maxBytes, source === events ? 262_144 : 65_536)
     assert.deepEqual(source?.operations, ["search_meetings"])
     // The eight writes nudge the meetings source after their change, so the meetings sources carry the signal.
     assert.deepEqual(source?.signals, ["bus"])
