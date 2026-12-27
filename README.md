@@ -65,11 +65,11 @@ else.
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
   its vendor's API or MCP server. This repository is Wispr Flow's meetings, calendar agenda and its eight typed writes
   alone.
-- **Publishes:** the beta release `v0.0.0-beta.5` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
+- **Publishes:** the beta release `v0.0.0-beta.6` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
   `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
   plugin-contract v0. Nothing is published to npm.
-- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.4, at commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`
+- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.5, at commit `3081bcae078bbaa07cdee097e6dc96427004bce5`
   in `package-lock.json`; OpenCode's plugin API and SDK
   2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported beta target, `tested` empty
   pending release qualification, and other versions starting and reporting untested status, refusing only when a
@@ -82,7 +82,7 @@ else.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/df67af905f984eb7d88ec2eae63bedfa25e61bc2/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/3081bcae078bbaa07cdee097e6dc96427004bce5/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 
 ## Highlights
@@ -125,7 +125,7 @@ The host chooses an available account method and verifies the selected account a
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.5
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.6
 opencode mcp auth wisprflow
 ```
 
