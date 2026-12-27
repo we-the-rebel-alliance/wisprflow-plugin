@@ -156,4 +156,10 @@ describe("events_list over the OpenCode 2.6.7 RPC door", () => {
     assert.equal(meeting?.url, "https://notes.example.com/shared/rpc-01", "its share link crosses the door")
     assert.equal(meeting?.text, "The quarterly review summary.", "its summary crosses the door")
   })
+
+  test("registers shipped skills once an account is connected", { timeout: 30_000 }, async () => {
+    const { data } = await client.skill.list({ location })
+    const ids = data.map((skill) => skill.id).filter((id) => id.startsWith("wisprflow")).sort()
+    assert.deepEqual(ids, ["wisprflow", "wisprflow-meeting-brief"])
+  })
 })

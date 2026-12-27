@@ -143,6 +143,54 @@ test("a pending server is UNAVAILABLE, and status says error instead of ready", 
   assert.equal((await provider.signal({ account: "personal" })).state, "ready")
 })
 
+test("an unknown server status reports its redacted status instead of still connecting and leaves siblings ready", async () => {
+  const unknown = providerFor(fakeHost({ status: { work: { status: "degraded" as never } }, signedIn: ["work", "personal"] })).provider
+  const ownerMessage = await unknown
+    .owner({ account: "work" })
+    .then(() => "")
+    .catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
+  assert.match(ownerMessage, /^UNAVAILABLE: the wisprflow-work MCP server reported status degraded\./)
+  assert.ok(!/still connecting/i.test(ownerMessage))
+  const signal = await unknown.signal({ account: "work" })
+  assert.equal(signal.state, "error")
+  assert.ok(String(signal.reason).includes("reported status degraded"))
+  assert.ok(!/still connecting/i.test(String(signal.reason)))
+  assert.equal((await unknown.signal({ account: "personal" })).state, "ready")
+
+  const redacted = providerFor(fakeHost({ status: { work: { status: "https://api.wisprflow.ai/status?token=secret-value" as never } }, signedIn: ["work", "personal"] })).provider
+  const redactedSignal = await redacted.signal({ account: "work" })
+  assert.equal(redactedSignal.state, "error")
+  assert.ok(!String(redactedSignal.reason).includes("secret-value"))
+  assert.ok(!/still connecting/i.test(String(redactedSignal.reason)))
+  assert.equal((await redacted.signal({ account: "personal" })).state, "ready")
+})
+
+test("signal fetches host servers and activeConnection once when ready", async () => {
+  let serverCalls = 0
+  let connectionCalls = 0
+  const host: Host = {
+    tools: async () => [],
+    servers: async () => {
+      serverCalls += 1
+      return [{ name: "wisprflow-work", status: { status: "connected" }, integrationID: "int-work" }]
+    },
+    activeConnection: async () => {
+      connectionCalls += 1
+      return { type: "credential", id: "cred-work", label: "Wispr Flow (work)", method: "oauth" }
+    },
+  }
+  const provider = createProvider({ plugin: "wisprflow", packageName: "@we-the-rebel-alliance/wisprflow-plugin", host })
+  const signal = await provider.signal({ account: "work" })
+  assert.deepEqual(signal, {
+    state: "ready",
+    owner: { id: "wisprflow:credential:cred-work", label: "Wispr Flow (work)", verified: false },
+    server: "wisprflow-work",
+    credentials: [{ credentialID: "cred-work", active: true }],
+  })
+  assert.equal(serverCalls, 1)
+  assert.equal(connectionCalls, 1)
+})
+
 test("needs_auth names /mcps and opencode mcp auth, and src never sends a person to /connect", async () => {
   const { provider } = providerFor(fakeHost({ status: { work: { status: "needs_auth" } }, signedIn: ["personal"] }))
   await assert.rejects(

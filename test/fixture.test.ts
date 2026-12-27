@@ -23,7 +23,26 @@ interface RecordedCase {
 interface Recorded {
   readonly plugin: string
   readonly namespace: string
-  readonly accounts: { readonly real: boolean; readonly aliases: readonly string[]; readonly required: { readonly method: string; readonly code: string }; readonly unknown: { readonly method: string; readonly account: string; readonly code: string }; readonly cursors: readonly { readonly method: string; readonly account: string; readonly other: string; readonly code: string }[] }
+  readonly accounts: {
+    readonly real: boolean
+    readonly aliases: readonly string[]
+    readonly required: { readonly method: string; readonly code: string }
+    readonly unknown: { readonly method: string; readonly account: string; readonly code: string }
+    readonly cursors: readonly { readonly method: string; readonly account: string; readonly other: string; readonly code: string }[]
+    readonly ownerSwap?: {
+      readonly method: string
+      readonly account: string
+      readonly previousOwner: string
+      readonly nextOwner: string
+      readonly code: string
+    }
+    readonly isolation?: {
+      readonly method: string
+      readonly first: string
+      readonly second: string
+      readonly isolated: boolean
+    }
+  }
   readonly sources: Record<
     string,
     {
@@ -90,6 +109,19 @@ test("the fixture was recorded for this package, its namespace and the two-accou
   assert.deepEqual(fixture.accounts.required, { method: "events_list", code: "ACCOUNT_REQUIRED" })
   assert.deepEqual(fixture.accounts.unknown, { method: "events_list", account: "nobodyhere", code: "ACCOUNT_UNKNOWN" })
   assert.deepEqual(fixture.accounts.cursors, [{ method: "events_list", account: "work", other: "personal", code: "CURSOR_INVALID" }])
+  assert.deepEqual(fixture.accounts.ownerSwap, {
+    method: "events_list",
+    account: "work",
+    previousOwner: "wisprflow:credential:cred-work",
+    nextOwner: "wisprflow:credential:cred-work-swapped",
+    code: "ACCOUNT_MISMATCH",
+  })
+  assert.deepEqual(fixture.accounts.isolation, {
+    method: "events_list",
+    first: "work",
+    second: "personal",
+    isolated: true,
+  })
 })
 
 test("every recorded page and refusal is what the handlers answer today", async () => {

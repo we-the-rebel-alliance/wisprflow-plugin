@@ -78,6 +78,33 @@ const cursorOf = (page) => (page && typeof page === "object" && typeof page.curs
 const workCursor = cursorOf(workPage)
 if (workCursor === undefined) throw new Error("the work page answered no cursor")
 const crossed = await refusal({ source: "wisprflow", cursor: workCursor }, personal)
+const previousCred = host.state.credentials[work]
+if (previousCred === undefined) throw new Error("the work account has no synthetic credential")
+const previousOwner = workPage?.owner?.id
+host.state.credentials[work] = { ...previousCred, id: "cred-work-swapped", label: "Wispr Flow (swapped)" }
+let swappedRefusal
+let nextOwner
+try {
+  const swappedProbe = await run(runtime, "probe", { source: "wisprflow" }, work)
+  nextOwner = swappedProbe?.owner?.id
+  swappedRefusal = await refusal({ source: "wisprflow", cursor: workCursor }, work)
+} finally {
+  host.state.credentials[work] = previousCred
+}
+if (typeof previousOwner !== "string" || typeof nextOwner !== "string" || previousOwner === nextOwner) {
+  throw new Error("swapping the synthetic credential did not change the account owner")
+}
+if (!swappedRefusal.startsWith("ACCOUNT_MISMATCH:")) {
+  throw new Error(`expected ACCOUNT_MISMATCH after owner swap, got ${swappedRefusal}`)
+}
+const workIDs = new Set((workPage?.events ?? []).map((event) => event.external_id))
+const personalIDs = new Set((personalPage?.events ?? []).map((event) => event.external_id))
+const isolated =
+  workPage?.account === work &&
+  personalPage?.account === personal &&
+  workPage?.owner?.id !== personalPage?.owner?.id &&
+  [...personalIDs].every((id) => !workIDs.has(id))
+if (!isolated) throw new Error("work and personal pages were not isolated")
 const unknownSource = await refusal({ source: "other" }, work)
 const unknownScope = await refusal({ source: "wisprflow", scope: { folders: ["x"] } }, work)
 const snapshotExtra = await refusal({ source: "wisprflow", list: "meetings", extra: "x" }, work)
@@ -184,6 +211,19 @@ const fixture = {
     required: { method: "events_list", code: "ACCOUNT_REQUIRED" },
     unknown: { method: "events_list", account: "nobodyhere", code: "ACCOUNT_UNKNOWN" },
     cursors: [{ method: "events_list", account: work, other: personal, code: "CURSOR_INVALID" }],
+    ownerSwap: {
+      method: "events_list",
+      account: work,
+      previousOwner: redactText(previousOwner),
+      nextOwner: redactText(nextOwner),
+      code: "ACCOUNT_MISMATCH",
+    },
+    isolation: {
+      method: "events_list",
+      first: work,
+      second: personal,
+      isolated,
+    },
   },
   sources: {
     [source.id]: {

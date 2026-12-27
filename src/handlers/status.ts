@@ -23,8 +23,9 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
     input: EMPTY,
     output: STATUS_SCHEMA,
     async run(_input, call) {
+      const profiles = runtime.getAccounts?.() ?? runtime.accounts
       const signals: Record<string, AccountSignal> = {}
-      const perAlias = await Promise.all(runtime.accounts.map(async (account) => [account.alias, await runtime.provider.signal({ account: account.alias })] as const))
+      const perAlias = await Promise.all(profiles.map(async (account) => [account.alias, await runtime.provider.signal({ account: account.alias })] as const))
       for (const [alias, signal] of perAlias) signals[alias] = signal
       const problems = [...runtime.accountProblems]
       // An account in error makes the plugin not ready, not only that alias; a sign-in need does not.
@@ -34,7 +35,8 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
         const next = reason === "the server is still connecting" ? ". Ask again in a few seconds." : ""
         problems.push(`the ${failure[0]} account is in error: ${reason}${next}`)
       }
-      const accounts = accountStatuses(runtime.accounts, signals)
+      const accounts = accountStatuses(profiles, signals)
+      await runtime.onStatusChange?.(accounts)
       accountEvents.record(
         accounts.filter((entry) => entry.reason !== "the server is still connecting"),
         {

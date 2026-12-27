@@ -167,8 +167,11 @@ async function serverFor(host: Host, name: string, retry: string): Promise<Serve
   if (server.status.status === "disabled") {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is disabled`, next: `Enable ${name} in /mcps, or remove its disabled setting.` })
   }
-  if (server.status.status !== "connected") {
+  if (server.status.status === "pending") {
     throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server is still connecting`, next: "Ask again in a few seconds." })
+  }
+  if (server.status.status !== "connected") {
+    throw new SourceError({ code: "UNAVAILABLE", what: `the ${name} MCP server reported status ${redactReason(String(server.status.status))}`, next: retry })
   }
   return server
 }
@@ -182,6 +185,7 @@ async function serverFor(host: Host, name: string, retry: string): Promise<Serve
  */
 interface OwnerDetails {
   readonly owner: EventsOwner
+  readonly credentialID: string
   readonly credentialMethod: CredentialMethod
   readonly sharedSignIn: string | null
 }
@@ -212,6 +216,7 @@ async function ownerDetails(host: Host, name: string): Promise<OwnerDetails> {
   const sharedSignIn = typeof rawShared === "string" && rawShared.trim() !== "" ? rawShared.trim() : null
   return {
     owner: { id: `wisprflow:credential:${encodeURIComponent(connection.id)}`, label: labelOf(connection.label), verified: false },
+    credentialID: connection.id,
     credentialMethod: connection.method as CredentialMethod,
     sharedSignIn,
   }
@@ -362,19 +367,13 @@ export function createProvider(options: { readonly plugin: string; readonly pack
     async signal({ account }) {
       const name = nameOf(account)
       try {
-        const owner = await ownerFor(options.host, name)
-        knownOwners.set(account, owner)
-        let credentialID: string | undefined
-        const server = (await options.host.servers().catch(() => [])).find((entry) => entry.name === name)
-        if (server?.integrationID !== undefined) {
-          const connection = await options.host.activeConnection(server.integrationID).catch(() => undefined)
-          if (connection?.type === "credential" && typeof connection.id === "string" && connection.id !== "") credentialID = connection.id
-        }
+        const details = await ownerDetails(options.host, name)
+        knownOwners.set(account, details.owner)
         return {
           state: "ready",
-          owner,
+          owner: details.owner,
           server: name,
-          ...(credentialID === undefined ? {} : { credentials: [{ credentialID, active: true }] }),
+          credentials: [{ credentialID: details.credentialID, active: true }],
         }
       } catch (error) {
         if (error instanceof SourceError && error.code === "NEEDS_SIGN_IN") return { state: "needs_sign_in", server: name }

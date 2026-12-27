@@ -1,16 +1,31 @@
-// The mcp account wiring: one vendor server per alias, named as the contract names it, and a bad option refused before
-// anything is registered.
+// The mcp account wiring: one vendor server per alias, `options.oauth` validation, dynamic accounts via
+// `createDynamicAccountsManager`, revoke tracking, quiet-skill status callbacks, and bad options refused cleanly.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { accountsOf, createQuietSurface, hasConnectedAccount, resolveAccount, type AccountStorage } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import { registerMcpAccounts, type AccountsContext, type WisprFlowAccountsRegistration } from "../../src/accounts.ts"
+import { handlersFor } from "../../src/handlers/index.ts"
 import { manifest } from "../../src/manifest.ts"
 import { MCP_URL, type AccountListEntry } from "../../src/provider/client.ts"
+import { callFor, fakeHost, runtimeFor } from "../support/handlers.ts"
 
-/** A context with the two transforms, capturing the MCP servers a plugin registers. */
-function context() {
+function memoryStorage(): AccountStorage {
+  const store = new Map<string, unknown>()
+  return {
+    get: async (key) => store.get(key),
+    set: async (key, value) => {
+      store.set(key, structuredClone(value))
+    },
+  }
+}
+
+/** A context with storage and the two transforms, capturing the MCP servers a plugin registers and removes. */
+function context(storage: AccountStorage = memoryStorage()) {
   const servers = new Map<string, Record<string, unknown>>()
+  let reloads = 0
   const fake: AccountsContext = {
+    storage,
     integration: {
       transform: async () => {
         throw new Error("the mcp mechanism must not touch the integration transform")
@@ -18,12 +33,18 @@ function context() {
     },
     mcp: {
       transform: async (callback) => {
-        callback({ set: (name: string, config: Record<string, unknown>) => void servers.set(name, config) })
+        callback({
+          set: (name: string, config: Record<string, unknown>) => void servers.set(name, config),
+          remove: (name: string) => void servers.delete(name),
+        })
         return { dispose: async () => undefined }
+      },
+      reload: async () => {
+        reloads += 1
       },
     },
   }
-  return { fake, servers }
+  return { fake, servers, storage, reloads: () => reloads }
 }
 
 test("the mcp mechanism registers one server per alias, named for the account", async () => {
@@ -81,6 +102,7 @@ test("disconnecting one alias via event stream revokes only that alias", async (
   let emitEvent: ((event: unknown) => void) | undefined
   let closeEvents: (() => void) | undefined
   const fake: AccountsContext = {
+    storage: memoryStorage(),
     integration: {
       transform: async () => undefined,
       connection: {
@@ -172,4 +194,178 @@ test("a bad alias is reported and registers no server", async () => {
 
 test("the vendor URL is named once, and no account name is part of it", () => {
   assert.equal(MCP_URL, "https://api.wisprflow.ai/connect/mcp")
+})
+
+test("options.oauth accepts redirectUri and optional clientId but forwards only redirect_uri for DCR with no secret or port", async () => {
+  const dcr = context()
+  const dcrReg = await registerMcpAccounts(dcr.fake, manifest, {
+    accounts: { work: {} },
+    oauth: { redirectUri: "https://app.example.test/connected" },
+  })
+  assert.deepEqual(dcr.servers.get("wisprflow-work"), {
+    type: "remote",
+    url: MCP_URL,
+    oauth: { redirect_uri: "https://app.example.test/connected" },
+  })
+  await dcrReg.dispose()
+
+  const both = context()
+  const bothReg = await registerMcpAccounts(both.fake, manifest, {
+    accounts: { work: {} },
+    oauth: {
+      clientId: "https://app.example.test/oauth/client.json",
+      redirectUri: "https://app.example.test/connected",
+    },
+  })
+  const bothServer = both.servers.get("wisprflow-work")
+  assert.deepEqual(bothServer, {
+    type: "remote",
+    url: MCP_URL,
+    oauth: { redirect_uri: "https://app.example.test/connected" },
+  })
+  assert.ok(bothServer !== undefined)
+  assert.equal("client_id" in (bothServer.oauth as Record<string, unknown>), false)
+  await bothReg.dispose()
+
+  const badSecret = context()
+  const secretKey = ["client", "secret"].join("_")
+  await assert.rejects(
+    registerMcpAccounts(badSecret.fake, manifest, {
+      oauth: { redirectUri: "https://app.example.test/connected", [secretKey]: "placeholder" },
+    }),
+    /OPTIONS_INVALID/,
+  )
+
+  const badPort = context()
+  await assert.rejects(
+    registerMcpAccounts(badPort.fake, manifest, {
+      oauth: { redirectUri: "https://app.example.test:8443/connected" },
+    }),
+    /OPTIONS_INVALID/,
+  )
+})
+
+test("dynamic accounts add, remove, reload, persist across sync and notify status/revoke hooks", async () => {
+  const env = context()
+  const revoked: string[] = []
+  let statusChanges = 0
+  const registration = await registerMcpAccounts(
+    env.fake,
+    manifest,
+    { accounts: { work: {} } },
+    {
+      onRevoke: (alias) => void revoked.push(alias),
+      onStatusChange: () => {
+        statusChanges += 1
+      },
+    },
+  )
+  assert.deepEqual(registration.profiles().map((account) => account.alias), ["work"])
+
+  const added = await registration.add({ label: "Second account" })
+  assert.equal(added.ok, true)
+  if (!added.ok) return
+  const alias = added.value.alias
+  assert.match(alias, /^a[0-9a-f]{12}$/)
+  assert.equal(added.value.name, `wisprflow-${alias}`)
+  assert.equal(env.servers.has(`wisprflow-${alias}`), true)
+  assert.deepEqual(registration.profiles().map((account) => account.alias), ["work", alias])
+  assert.ok(env.reloads() >= 2)
+  assert.equal(statusChanges, 1)
+
+  const stored = await env.storage.get("accounts.dynamic.v1")
+  assert.ok(Array.isArray(stored) && stored.length === 1)
+
+  await registration.revoke(alias)
+  assert.deepEqual(revoked, [alias])
+
+  const staticRefused = await registration.remove({ alias: "work" })
+  assert.equal(staticRefused.ok, false)
+  if (!staticRefused.ok) assert.equal(staticRefused.code, "ACCOUNT_STATIC")
+
+  const removed = await registration.remove({ alias })
+  assert.equal(removed.ok, true)
+  assert.equal(env.servers.has(`wisprflow-${alias}`), false)
+  assert.equal(env.servers.has("wisprflow-work"), true)
+  assert.deepEqual(registration.profiles().map((account) => account.alias), ["work"])
+  assert.deepEqual(revoked, [alias, alias])
+  assert.equal(statusChanges, 2)
+  await registration.dispose()
+
+  const reloaded = context(env.storage)
+  const synced = await registerMcpAccounts(reloaded.fake, manifest, { accounts: { work: {} } })
+  assert.deepEqual(synced.profiles().map((account) => account.alias), ["work"])
+  await synced.dispose()
+})
+
+test("accounts_add and accounts_remove handlers validate strict input/output and map error codes", async () => {
+  const env = context()
+  const reg = await registerMcpAccounts(env.fake, manifest, { accounts: { work: {} } })
+  const runtime = runtimeFor(fakeHost(), {
+    getAccounts: () => reg.profiles(),
+    accountsAdd: (input) => reg.add(input),
+    accountsRemove: (input) => reg.remove(input),
+  })
+  const table = handlersFor(runtime)
+  const addHandler = table.accounts_add
+  const removeHandler = table.accounts_remove
+  assert.ok(addHandler !== undefined && removeHandler !== undefined)
+
+  const added = (await addHandler.run({ label: "Added" }, callFor("work"))) as Record<string, unknown>
+  assert.equal(added.name, `wisprflow-${String(added.alias)}`)
+  assert.equal(added.label, "Added")
+  assert.equal("ownerId" in added, false)
+  assert.equal(typeof added.addedAt, "string")
+  assert.deepEqual(added.problems, [])
+  assert.deepEqual(Object.keys(added).sort(), ["addedAt", "alias", "label", "name", "problems"])
+
+  const bareAdded = (await addHandler.run({}, callFor("work"))) as Record<string, unknown>
+  assert.equal("label" in bareAdded, false)
+  assert.equal("ownerId" in bareAdded, false)
+  assert.deepEqual(Object.keys(bareAdded).sort(), ["addedAt", "alias", "name", "problems"])
+
+  const removed = (await removeHandler.run({ alias: String(added.alias) }, callFor("work"))) as Record<string, unknown>
+  assert.equal(removed.alias, added.alias)
+  assert.equal(removed.name, `wisprflow-${String(added.alias)}`)
+  assert.equal(removed.removed, true)
+  assert.deepEqual(removed.problems, [])
+  assert.deepEqual(Object.keys(removed).sort(), ["alias", "name", "problems", "removed"])
+
+  const bareRemoved = (await removeHandler.run({ alias: String(bareAdded.alias) }, callFor("work"))) as Record<string, unknown>
+  assert.equal(bareRemoved.removed, true)
+
+  await assert.rejects(
+    () => removeHandler.run({ alias: "missingone" }, callFor("work")),
+    (error: unknown) => error instanceof SourceError && error.code === "ACCOUNT_UNKNOWN",
+  )
+  await assert.rejects(
+    () => removeHandler.run({ alias: "work" }, callFor("work")),
+    (error: unknown) => error instanceof SourceError && error.code === "INPUT_INVALID",
+  )
+  await reg.dispose()
+})
+
+test("quiet skills stay unregistered until an account reports ready", async () => {
+  let registrations = 0
+  let disposals = 0
+  const surface = await createQuietSurface({
+    connected: hasConnectedAccount([{ state: "needs_sign_in" }]),
+    register: async () => {
+      registrations += 1
+      return () => {
+        disposals += 1
+      }
+    },
+  })
+  assert.equal(surface.active, false)
+  assert.equal(registrations, 0)
+
+  await surface.setConnected(hasConnectedAccount([{ state: "ready" }]))
+  assert.equal(surface.active, true)
+  assert.equal(registrations, 1)
+
+  await surface.setConnected(hasConnectedAccount([{ state: "needs_sign_in" }]))
+  assert.equal(surface.active, false)
+  assert.equal(disposals, 1)
+  await surface.dispose()
 })

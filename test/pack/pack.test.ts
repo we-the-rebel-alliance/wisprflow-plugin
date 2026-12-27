@@ -208,7 +208,7 @@ test("the packed tarball installs and starts in OpenCode 2.6.7", { timeout: 300_
     assert.equal(status.ok, true, JSON.stringify(status.body))
     const output = status.body.output as Record<string, unknown>
     assert.equal(output.name, "wisprflow")
-    assert.equal(output.version, "0.0.0-beta.4")
+    assert.equal(output.version, "0.0.0-beta.5")
     assert.deepEqual(output.host, {
     version: VERSION,
     range: "2.6.7",

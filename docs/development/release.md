@@ -1,6 +1,6 @@
 # Release
 
-`v0.0.0-beta.4` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.5` is a beta release for OpenCode 2.6.7.
 
 ## Cut a release
 
@@ -22,7 +22,7 @@ Each sum names its file by bare name, so `sha256sum -c SHA256SUMS` passes in a f
 There is no npm publish. A consumer installs the tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.4
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.5
 ```
 
 ## Before a release
