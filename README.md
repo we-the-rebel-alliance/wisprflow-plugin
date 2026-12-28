@@ -65,11 +65,11 @@ else.
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
   its vendor's API or MCP server. This repository is Wispr Flow's meetings, calendar agenda and its eight typed writes
   alone.
-- **Publishes:** the beta release `v0.0.0-beta.8` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
+- **Publishes:** the release `v0.0.15` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
   `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
   plugin-contract v0. Nothing is published to npm.
-- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.7, at commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`
+- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.8.1, at commit `ac7885054679c116c4df5633dfd6a258063fd324`
   in `package-lock.json`; OpenCode's plugin API and SDK
   2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported beta target, `tested` empty
   pending release qualification, and other versions starting and reporting untested status, refusing only when a
@@ -82,7 +82,7 @@ else.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/3a916c63e9f3696ad9be5793f2ce54d6eda71444/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/ac7885054679c116c4df5633dfd6a258063fd324/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 
 ## Highlights
@@ -125,7 +125,7 @@ The host chooses an available account method and verifies the selected account a
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.0-beta.8
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15
 opencode mcp auth wisprflow
 ```
 
@@ -245,6 +245,7 @@ The declaration below is generated from the manifest.
 | `TOO_LARGE` | the answer is larger than the source's maxBytes |
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
+| `NOT_FOUND` | the requested item does not exist |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
