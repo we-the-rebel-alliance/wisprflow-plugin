@@ -68,6 +68,9 @@ interface RegisterHooks {
   readonly onStatusChange?: () => void | Promise<void>
 }
 
+/** Hard execution deadline in milliseconds for each vendor MCP tool call. */
+const EXECUTION_TIMEOUT_MS = 120_000
+
 const WATCHED_EVENTS = ["integration.updated", "mcp.status.changed", "credential.updated", "credential.switched"] as const
 
 /** Register one MCP server per alias, wire dynamic accounts and per-alias revoke cleanup, and return what was registered. */
@@ -87,7 +90,7 @@ export async function registerMcpAccounts(
   const manager = createDynamicAccountsManager(context, {
     manifest,
     options,
-    server: (_account, _name) => ({ type: "remote", url: MCP_URL, oauth }),
+    server: (_account, _name) => ({ type: "remote", url: MCP_URL, oauth, timeout: { execution: EXECUTION_TIMEOUT_MS } }),
   })
   const registration = await manager.sync()
 
