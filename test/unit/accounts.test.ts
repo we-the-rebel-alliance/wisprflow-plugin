@@ -52,8 +52,8 @@ test("the mcp mechanism registers one server per alias, named for the account", 
   const registration = await registerMcpAccounts(fake, manifest, { accounts: { work: {}, personal: {} } })
   assert.equal(registration.mechanism, "mcp")
   assert.deepEqual(registration.accounts.map((account) => account.name), ["wisprflow-work", "wisprflow-personal"])
-  assert.deepEqual(servers.get("wisprflow-work"), { type: "remote", url: MCP_URL, oauth: {} })
-  assert.deepEqual(servers.get("wisprflow-personal"), { type: "remote", url: MCP_URL, oauth: {} })
+  assert.deepEqual(servers.get("wisprflow-work"), { type: "remote", url: MCP_URL, oauth: {}, timeout: { execution: 120_000 } })
+  assert.deepEqual(servers.get("wisprflow-personal"), { type: "remote", url: MCP_URL, oauth: {}, timeout: { execution: 120_000 } })
   assert.deepEqual(registration.problems, [])
   await registration.dispose()
 })
@@ -164,7 +164,7 @@ test("with no accounts option the plugin has one default server", async () => {
   const registration = await registerMcpAccounts(fake, manifest, {})
   assert.deepEqual(registration.accounts.map((account) => account.alias), ["default"])
   assert.deepEqual(registration.accounts.map((account) => account.name), ["wisprflow"])
-  assert.deepEqual(servers.get("wisprflow"), { type: "remote", url: MCP_URL, oauth: {} })
+  assert.deepEqual(servers.get("wisprflow"), { type: "remote", url: MCP_URL, oauth: {}, timeout: { execution: 120_000 } })
   await registration.dispose()
 })
 
@@ -206,6 +206,7 @@ test("options.oauth forwards client_id and redirect_uri when both are passed, re
     type: "remote",
     url: MCP_URL,
     oauth: { redirect_uri: "https://app.example.test/connected" },
+    timeout: { execution: 120_000 },
   })
   await dcrReg.dispose()
 
@@ -225,6 +226,7 @@ test("options.oauth forwards client_id and redirect_uri when both are passed, re
       client_id: "https://app.example.test/oauth/client.json",
       redirect_uri: "https://app.example.test/connected",
     },
+    timeout: { execution: 120_000 },
   })
   await bothReg.dispose()
 
@@ -236,6 +238,7 @@ test("options.oauth forwards client_id and redirect_uri when both are passed, re
     type: "remote",
     url: MCP_URL,
     oauth: {},
+    timeout: { execution: 120_000 },
   })
   await absentReg.dispose()
 

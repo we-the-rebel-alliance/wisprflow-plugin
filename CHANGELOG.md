@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.0-beta.8 (2026-12-28)
+
+- **Contract:** updates `@we-the-rebel-alliance/plugin-contract` to `v0.0.0-beta.7` (commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`) and rebuilds `dist/index.js`.
+- **Execution timeout:** sets a 120-second `timeout.execution` limit (`EXECUTION_TIMEOUT_MS = 120_000`) on every registered Wispr Flow MCP server.
+
 ## 0.0.0-beta.7 (2026-12-27)
 
 - **OAuth:** forwards the full validated `options.oauth` value (including `clientId` when configured) so the authorization page reads client metadata from the configured document. If you signed in previously with a dynamically registered client, sign in once more so token renewal uses the configured client document.

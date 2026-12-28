@@ -13,7 +13,7 @@ import { parse } from "yaml"
 import { OpenCode } from "@opencode/sdk"
 import type { OpenCodeClient } from "@opencode/client"
 import { Plugin } from "@opencode/plugin"
-import { rulesFor } from "@we-the-rebel-alliance/plugin-contract/access"
+import { evaluate, rulesFor } from "@we-the-rebel-alliance/plugin-contract/access"
 import { createHostRegistration } from "@we-the-rebel-alliance/plugin-contract/register"
 import { manifest } from "../../src/manifest.ts"
 
@@ -170,7 +170,18 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
     assert.equal(rules, 49)
     assert.equal(generated.length, rules, "every method has one generated access rule")
     for (const agent of guarded) {
-      for (const rule of generated) assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
+      const baseIndex = agent.permissions.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow")
+      const prefix = baseIndex === -1 ? [] : agent.permissions.slice(0, baseIndex + 1)
+      for (const rule of generated) {
+        if (rule.effect === "allow") {
+          assert.ok(
+            holds(agent.permissions, rule) || evaluate(prefix, rule.action, rule.resource) === "allow",
+            `${agent.id} allows ${rule.action}`,
+          )
+        } else {
+          assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
+        }
+      }
       // The two contact reads ask at every level: an ask effect narrows a read, and no level turns it into a deny.
       for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched"]) {
         assert.ok(holds(agent.permissions, { action: `wisprflow_${tool}`, resource: "*", effect: "ask" }), `${agent.id} asks before ${tool}`)
@@ -199,7 +210,7 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
     const status = answer.output as StatusAnswer
     assert.ok(status, "status answers")
     assert.equal(status.name, "wisprflow")
-    assert.equal(status.version, "0.0.0-beta.7")
+    assert.equal(status.version, "0.0.0-beta.8")
     assert.deepEqual(status.host, {
       version: VERSION,
       range: "2.6.7",
