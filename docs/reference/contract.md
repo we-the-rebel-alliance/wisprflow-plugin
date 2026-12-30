@@ -35,7 +35,7 @@ OpenCode plugin for Wispr Flow: six sources to read and eight preview-then-commi
 
 ## Publishes
 
-`v0.0.16` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.17` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `release.yml`, which checks that the tag names the package version, packs the release files, writes `SHA256SUMS` with
 each file's bare name, verifies it with `sha256sum -c SHA256SUMS`, and creates the GitHub Release. The Release carries
 three files:
@@ -46,7 +46,7 @@ three files:
 | `conformance.json` | the plugin-kit conformance report, on plugin-contract v0 |
 | `SHA256SUMS` | the SHA-256 digest of the tarball and the report |
 
-A consumer pins the release tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16`, and
+A consumer pins the release tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.17`, and
 installs it with `opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at
 `capabilities.version` 2 on plugin-contract v0, under the RPC id `wisprflow` and the tool namespace `wisprflow`, with
 six sources (`wisprflow.meetings`, `wisprflow.meetings.list`, `wisprflow.calendar`, `wisprflow.folders`,

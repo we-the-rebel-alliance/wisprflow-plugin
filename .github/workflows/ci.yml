@@ -1,6 +1,6 @@
 name: CI
 
-# The organisation's reusable plugin CI, called at `master`, runs the code gate: lint, the brand guard, typecheck, the
+# The organisation's reusable plugin CI, called at a reviewed commit, runs the code gate: lint, the brand guard, typecheck, the
 # committed bundle, the unit, host and fixture tests, and plugin-kit's conformance and docs checks. It also installs the
 # pushed commit in OpenCode 2.6.7. Its actionlint job lints every workflow with `.github/actionlint.yaml`, which
 # declares the org runners.
@@ -42,7 +42,7 @@ concurrency:
 jobs:
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@b05dc2ef3d171ecce412b4bae157f82f879744ac
     with:
       runner: boxd-public
       install: true

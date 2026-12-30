@@ -37,9 +37,9 @@ The meetings, folders and series sources advertise the one `bus` signal the eigh
 
 The notes and folder-create actions are `local`. Folder rename and the four folder filing actions are `notify`: a shared
 folder shows the meeting, series or renamed folder to its members, so the preview resolves the folder name, owner and
-audience through `list_folders`. Under `all` every non-denied commit runs without forcing a prompt; `ask-changes` asks
-before every mutating call, `read-only` denies them, and a user rule or manifest `effect: "deny"` always applies. A folder
-preview requires every fact the provider list states, with explicit booleans and no defaults; unavailable or malformed
+audience through `list_folders`. Under `options.access: "all"` every non-denied commit runs without forcing a prompt;
+`ask-changes` asks before every mutating call, `read-only` denies them, and a user rule or manifest `effect: "deny"`
+always applies. A folder preview requires every fact the provider list states, with explicit booleans and no defaults; unavailable or malformed
 metadata refuses the plan instead of inventing a private target. Recipients need a stable provider id (or email);
 display-name-only entries are refused, long lists are disclosed in full or refused with `TOO_LARGE`, and no label or
 membership list is truncated. The preview captures the stable host credential evidence from OpenCode 2.6.7's connection
@@ -86,13 +86,14 @@ Every write is a preview and a commit. A preview is class `read`: it writes noth
 `list_folders` or `list_series_rules` when it must disclose a folder target, audience or series rule, and answers the
 exact call the commit will make. A commit takes only the `planId` its preview answered, runs one vendor tool from the
 plan its preview kept, and is proved once: a second commit of the same `planId` answers what the first recorded rather
-than writing again. A host confirms either through an OpenCode permission ask or through a host-signed action grant
-verified by the contract's `grant` module, and a plan belongs to the account its preview was made for. Permissions are
-allow-by-default under `all`; `ask-changes` asks before every mutating method and pass-through tool, `read-only` denies
-them, and the person's own `ask` or `deny` rules and a manifest `effect: "deny"` always apply. The two contact-data
-reads (`get_participant_contacts`, `get_meeting_participants_enriched`) are ordinary reads under this policy; a user
-rule can ask or deny them. The eight action-backed raw MCP mutation tools follow their class and the access rules, and
-the typed action shows more before the person decides.
+than writing again. A plan belongs to the account its preview was made for. In a person's session, a commit follows
+the host's permission rules: permissions are allow-by-default under `options.access: "all"`, `ask-changes` asks before
+every mutating method and pass-through tool, `read-only` denies them, and the person's own `ask` or `deny` rules and a
+manifest `effect: "deny"` always apply. An app host without a session confirms through a host-signed action grant
+verified by the contract's `grant` module. The two contact-data reads (`get_participant_contacts`,
+`get_meeting_participants_enriched`) are ordinary reads under this policy; a user rule can ask or deny them. The eight
+action-backed raw MCP mutation tools follow their class and the access rules, and the typed action shows more before
+the person decides.
 
 `register` keeps each preview and its result in `opencode/plugin-data/wisprflow/execution.sqlite` in the person's data
 folder (`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that person's account. It holds the whole

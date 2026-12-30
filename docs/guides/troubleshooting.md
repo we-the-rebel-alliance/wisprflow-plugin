@@ -37,11 +37,12 @@ ago. Pass `since`, or the previous cursor, to read a longer window. An empty pag
 
 ## A tool asks for permission
 
-Permissions are allow-by-default under `all`; add an OpenCode `ask` rule or set `options.access` to `ask-changes` to
-prompt before mutating calls. `get_participant_contacts` and `get_meeting_participants_enriched` are ordinary reads
-under `all`, so add an explicit `ask` rule if the person wants a prompt for other people's contact data. Adding a
-meeting or series to an external-company folder requires `confirm_external: true` after naming the folder's owner;
-removing a meeting from an external-company folder works without `confirm_external`.
+Permissions are allow-by-default under `options.access: "all"`; add an OpenCode `ask` rule or set `options.access` to
+`ask-changes` to prompt before mutating calls. `get_participant_contacts` and `get_meeting_participants_enriched` are
+ordinary reads under `options.access: "all"`, so add an explicit `ask` rule if the person wants a prompt for other
+people's contact data. Adding a meeting or series to an external-company folder requires `confirm_external: true`
+after naming the folder's owner; removing a meeting from an external-company folder works without
+`confirm_external`.
 
 ## `HOST_UNTESTED`
 
@@ -50,8 +51,8 @@ OpenCode is not the supported release `2.6.7`. The plugin still starts and repor
 
 ## `PERMISSION_DENIED`
 
-The person's rules, `read-only`, `ask-changes` or a declined ask refused the call. Change the rule or the `access`
-level; the plugin never routes around a refusal.
+The person's deny rule, `read-only` or a declined prompt under `ask-changes` refused the call. Change the rule or the
+`access` level; the plugin never routes around a refusal.
 
 ## `SCHEMA_VIOLATION` from setup
 

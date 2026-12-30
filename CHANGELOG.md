@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.17] - 2026-12-30
+
+- **README:** aligns `README.md` to the canonical ten-section layout with `## Capabilities` and `## Errors` generated from the manifest, and pins the install example to `#v0.0.17`.
+- **Skills and docs:** names all six sources (`wisprflow.meetings`, `wisprflow.meetings.list`, `wisprflow.calendar`, `wisprflow.folders`, `wisprflow.scratchpad`, `wisprflow.series`) and all eight actions in the main skill, and removes stale permission and beta wording across the README, docs and skills for `v0.8.3` allow-by-default permissions under `options.access: "all"`.
+- **CI:** pins `reusable-plugin-ci.yml` to commit `b05dc2ef3d171ecce412b4bae157f82f879744ac` and keeps `reusable-plugin-release.yml` at commit `676c58ee37ae4d3661ffca68150f37bfe84adabc`.
+- **Version:** bumps `package.json` and `package-lock.json` to `0.0.17` and rebuilds `dist/index.js` and `fixtures/conformance.json`.
+
 ## [0.0.16] - 2026-12-30
 
 - **Contract:** updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.3` (commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`) and rebuilds `dist/index.js`.

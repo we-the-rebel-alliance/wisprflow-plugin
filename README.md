@@ -50,8 +50,8 @@ else.
   26 MCP tools, and read snapshots of the next day's agenda, folders, Scratchpad notes and folder series rules.
 - Write a note, create or rename a folder, and file a meeting or a whole series into a folder, each as a preview a
   person confirms before it changes anything. Previews show the exact text, folder target and audience. Permissions are
-  allow-by-default under `all`; `ask-changes` asks before every mutating call, `read-only` denies them, and a user rule
-  or manifest `effect: "deny"` always applies.
+  allow-by-default under `options.access: "all"`; `ask-changes` asks before every mutating call, `read-only` denies
+  them, and a user rule or manifest `effect: "deny"` always applies.
 - Report every alias as `ready`, `needs_sign_in` or `error`, and name the signed-in owner of one alias.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
@@ -66,14 +66,14 @@ else.
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
   its vendor's API or MCP server. This repository is Wispr Flow's meetings, folders, Scratchpad notes, series rules,
   calendar agenda and its eight typed writes alone.
-- **Publishes:** the release `v0.0.16` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
+- **Publishes:** the release `v0.0.17` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
   `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
   plugin-contract v0. Nothing is published to npm.
 - **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`
   in `package-lock.json`; OpenCode's plugin API and SDK
-  2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported beta target, `tested` empty
-  pending release qualification, and other versions starting and reporting untested status, refusing only when a
+  2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported target, `tested` empty
+  pending stock binary verification, and other versions starting and reporting untested status, refusing only when a
   required API is missing; and Wispr Flow's MCP server at `https://api.wisprflow.ai/connect/mcp`, the vendor's live
   server, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds, whose curated set
@@ -113,9 +113,9 @@ The host chooses an available account method and verifies the selected account a
 - **Privacy and identity.** All six sources are private with an explicit `meeting`, `document` or `calendar` category.
   No scope filter or verified provider identity service is declared, and meeting events carry only the supplied
   summary and labels.
-- **Allow-by-default permissions.** Under `all`, every non-denied method and pass-through tool runs without forcing a
-  prompt; `ask-changes` asks before every mutating call and `read-only` denies them. The person's own OpenCode rules,
-  operator policies and a manifest `effect: "deny"` always apply.
+- **Allow-by-default permissions.** Under `options.access: "all"`, every non-denied method and pass-through tool runs
+  without forcing a prompt; `ask-changes` asks before every mutating call and `read-only` denies them. The person's own
+  OpenCode rules, operator policies and a manifest `effect: "deny"` always apply.
 - **Account-bound cursors.** A cursor from another account or an older sign-in is refused, never silently restarted.
 - **A calendar agenda.** `calendar_agenda` reads the next day of upcoming meetings as the contract's `agenda`
   snapshot, soonest first.
@@ -128,14 +128,14 @@ The host chooses an available account method and verifies the selected account a
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.17
 opencode mcp auth wisprflow
 ```
 
 In OpenCode's terminal app you can also open `/mcps`, choose `wisprflow` and sign in. In an app that has no `/mcps`, open its list of MCP servers in the settings and sign in there.
 
 Ask the agent to list your latest meetings, or call `status` to see every alias. OpenCode `2.6.7` is the supported
-beta target with `tested` empty pending release qualification; other versions start and report untested status,
+target with `tested` empty pending stock binary verification; other versions start and report untested status,
 refusing only when a required API is missing.
 
 ## Documentation
@@ -146,6 +146,8 @@ refusing only when a required API is missing.
 | Guides | [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Troubleshooting](docs/guides/troubleshooting.md) |
 | Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Errors](docs/reference/errors.md), [Security](docs/reference/security.md) |
 | Development | [Architecture](docs/development/architecture.md), [Testing and checks](docs/development/testing.md), [Release](docs/development/release.md) |
+
+## Capabilities
 
 The declaration below is generated from the manifest.
 
@@ -236,7 +238,7 @@ The declaration below is generated from the manifest.
 `rpc.wisprflow.changed`
 <!-- /generated:capabilities -->
 
-### Errors
+## Errors
 
 <!-- generated:errors -->
 | Code | Meaning |
@@ -276,18 +278,19 @@ python3 -m venv .venv
 ```
 
 `npm run check` runs Biome, the brand guard, the type check, the bundle, the unit, host and fixture tests, the pack
-test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow at
-`master`: `check` runs the same steps, `docs` builds this site, `actionlint` lints every workflow and `install`
-installs the pushed commit in OpenCode 2.6.7. A `pack` job runs the packed tarball, a `docs` job proves the built site
-carries its own faces, a `brand` job runs the brand guard, and a `repo-check` job runs the organisation's repository
-standard (decision 0058). The required `ci` job needs them all.
+test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow at the
+reviewed commit `b05dc2ef3d171ecce412b4bae157f82f879744ac`: `check` runs the same steps, `docs` builds this site,
+`actionlint` lints every workflow and `install` installs the pushed commit in OpenCode 2.6.7. A `pack` job runs the
+packed tarball, a `docs` job proves the built site carries its own faces, a `brand` job runs the brand guard, and a
+`repo-check` job runs the organisation's repository standard (decision 0058). The required `ci` job needs them all.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
 
 ## Release
 
-An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. The workflow checks that the tag
-names the package version, packs the tarball, the conformance report and `SHA256SUMS`, and creates the GitHub Release.
-Nothing is published to npm; a consumer pins the tag. See [CHANGELOG.md](CHANGELOG.md).
+`v0.0.17` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`release.yml`. The workflow checks that the tag names the package version, packs the tarball, the conformance report
+and `SHA256SUMS`, and creates the GitHub Release. Nothing is published to npm; a consumer pins the tag. See
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

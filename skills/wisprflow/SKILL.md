@@ -29,9 +29,11 @@ own scopes are owned and verified by the host; do not claim a scope the host has
 names the signed-in owner for one alias and reads no meeting content or provider tool. Its owner is OpenCode's sign-in,
 marked `verified: false`; Wispr Flow names no account.
 
+The `options.access` option sets the level:
+
 - `read-only` runs reads and refuses every mutating call.
 - `ask-changes` runs reads and asks before every mutating call, including every typed commit and raw MCP mutation.
-- `all` is allow-by-default: every non-denied method and pass-through tool runs without forcing a prompt.
+- `all` (the default) is allow-by-default: every non-denied method and pass-through tool runs without forcing a prompt.
 
 A refusal is final: tell the person it was not done, and do not look for another tool or route. The person's own
 OpenCode `ask` and `deny` rules, operator policies and a manifest `effect: "deny"` always apply. The two contact-data
@@ -53,23 +55,28 @@ full or refused with `TOO_LARGE`, never truncated. Series rules bind `starts_fro
 
 ## Read meetings
 
-- `tools.wisprflow.events_list` lists the meetings captured since a cursor or `since` time, oldest first, with each
-  meeting's start, attendees, summary and share link. Inputs are `since`, `cursor`, `limit` (1 to 500), `source`
-  `wisprflow` and `account`; pass the previous page's `cursor` and its `account`. Without a cursor it starts at `since`,
-  or 24 hours ago. Its labels state `shared` when the meeting belongs to someone else and `transcript` only when the
-  provider supplied `has_transcript: true`; the event text is the provider's summary, not the private notes or the
-  transcript body.
-- `tools.wisprflow.events_list` with `list: "meetings"` answers up to 50 recent meeting titles, newest first, as a list
-  snapshot for a view; it takes only `source`, `list` and `account`.
-- `tools.wisprflow.calendar_agenda` answers the next 24 hours of upcoming meetings on one account's calendar as the
-  contract's `agenda` snapshot, soonest first: each event's id, title, start, end, place, calendar, join link and
-  calendar link. Its only inputs are `source` `wisprflow` and `account`. Times are UTC; show them in the person's local
-  zone. An event whose title, place, calendar or link holds a secret is left out for good.
-- `tools.wisprflow.folders_list` answers the folders the person owns or joined as the contract's `list` snapshot: id,
-  name and a bounded owner/sharing note, own first. `tools.wisprflow.series_list` answers their folder series rules as
-  the same `list` shape: rule id, folder, scope and `starts_from`. `tools.wisprflow.scratchpad_list` answers up to 50
-  recent Scratchpad note ids and titles, newest first. Each takes only `source` `wisprflow` and `account`, and leaves
-  out an entry whose text holds a secret.
+The plugin declares six sources: `wisprflow.meetings`, `wisprflow.meetings.list`, `wisprflow.calendar`,
+`wisprflow.folders`, `wisprflow.scratchpad` and `wisprflow.series`.
+
+- `tools.wisprflow.events_list` reads the `wisprflow.meetings` events source: it lists the meetings captured since a
+  cursor or `since` time, oldest first, with each meeting's start, attendees, summary and share link. Inputs are
+  `since`, `cursor`, `limit` (1 to 500), `source` `wisprflow` and `account`; pass the previous page's `cursor` and its
+  `account`. Without a cursor it starts at `since`, or 24 hours ago. Its labels state `shared` when the meeting belongs
+  to someone else and `transcript` only when the provider supplied `has_transcript: true`; the event text is the
+  provider's summary, not the private notes or the transcript body.
+- `tools.wisprflow.events_list` with `list: "meetings"` reads the `wisprflow.meetings.list` snapshot: it answers up to
+  50 recent meeting titles, newest first, for a view; it takes only `source`, `list` and `account`.
+- `tools.wisprflow.calendar_agenda` reads the `wisprflow.calendar` snapshot: it answers the next 24 hours of upcoming
+  meetings on one account's calendar as the contract's `agenda` output, soonest first: each event's id, title, start,
+  end, place, calendar, join link and calendar link. Its only inputs are `source` `wisprflow` and `account`. Times are
+  UTC; show them in the person's local zone. An event whose title, place, calendar or link holds a secret is left out
+  for good.
+- `tools.wisprflow.folders_list` reads the `wisprflow.folders` snapshot: it answers the folders the person owns or
+  joined as the contract's `list` output, with id, name and a bounded owner/sharing note, own first.
+  `tools.wisprflow.series_list` reads the `wisprflow.series` snapshot: it answers their folder series rules as the same
+  `list` shape, with rule id, folder, scope and `starts_from`. `tools.wisprflow.scratchpad_list` reads the
+  `wisprflow.scratchpad` snapshot: it answers up to 50 recent Scratchpad note ids and titles, newest first. Each takes
+  only `source` `wisprflow` and `account`, and leaves out an entry whose text holds a secret.
 - For one meeting's notes, transcript or a search, use the read pass-through tools: `search_meetings` (`query`, `since`,
   `until`, `attendee_emails`, `limit`, `cursor`), `get_meeting` with a `meeting_id`, `get_meeting_by_calendar_id` with a
   `calendar_id`, `search_calendar_events`, `get_upcoming_meeting`, `search_scratchpad_notes`, `list_folders`,
@@ -82,13 +89,15 @@ plan locks meetings older than 30 days and no tool names the plan. Render the ga
 
 ## Write a note or file a meeting
 
-Eight writes are typed, and each is a preview and a commit: the preview writes nothing and calls no write tool, and the
-commit takes only the `planId` the preview answered. Show the preview's `output` and `changes` to the person, then
-commit. The preview's output carries the exact notes text, the resolved folder name and its audience. Under `all` the
-commit runs unless a user rule or policy asks or denies; at `ask-changes` the host asks before every commit; at
-`read-only` every commit is refused. A successful commit is recorded once: replaying the same plan returns that result
-without writing again, and appending text that already ends the notes answers `already_present: true` without
-duplicating it.
+Eight actions are declared: `wisprflow.notes-append`, `wisprflow.notes-edit`, `wisprflow.folder-create`,
+`wisprflow.folder-rename`, `wisprflow.folder-add-meeting`, `wisprflow.folder-remove-meeting`,
+`wisprflow.folder-add-series` and `wisprflow.folder-remove-series`. Each is a preview and a commit: the preview writes
+nothing and calls no write tool, and the commit takes only the `planId` the preview answered. Show the preview's
+`output` and `changes` to the person, then commit. The preview's output carries the exact notes text, the resolved
+folder name and its audience. Under `options.access: "all"` the commit runs unless a user rule or policy asks or
+denies; at `ask-changes` the host asks before every commit; at `read-only` every commit is refused. A successful commit
+is recorded once: replaying the same plan returns that result without writing again, and appending text that already
+ends the notes answers `already_present: true` without duplicating it.
 
 - `wisprflow.notes-append` (`plan_notes_append` with `meeting_id` or `calendar_id`, and `text`, to
   `commit_notes_append`) adds Markdown to one meeting's notes. Its effect is `local`. The preview shows the exact text
@@ -148,8 +157,8 @@ preview a new attempt only after they ask.
 - `SOURCE_UNKNOWN`: this plugin uses the source name `wisprflow` for meetings, folders, Scratchpad, series and calendar reads; omit `source` or pass that name.
 - `INPUT_INVALID`: fix the input against the method's schema; pass only the named fields.
 - `TOO_LARGE`: shorten the text or target, or use the Wispr Flow app when a complete disclosure cannot fit.
-- `PERMISSION_DENIED`: the person's own rule, `read-only`, `ask-changes` or a declined ask refused the call; say so
-  rather than retrying or looking for another route.
+- `PERMISSION_DENIED`: the person's deny rule, `read-only` or a declined prompt under `ask-changes` refused the call;
+  say so rather than retrying or looking for another route.
 - `PLAN_INVALID`: preview the change again; a commit takes only the `planId` its own preview answered.
 - `PLAN_USED`: that plan is spent; preview the change again for a new one only after checking the state.
 - `UNAVAILABLE`: the MCP server is not connected or a call failed; read `tools.wisprflow.status` for its next step, and
