@@ -4,9 +4,11 @@
 
 Wispr Flow for OpenCode is for people and teams whose meetings Wispr Flow's Notetaker records. It reads the signed-in
 person's meetings as contract events for automations, reports who is signed in, and passes Wispr Flow's 26 MCP tools
-through to the agent: transcripts, summaries, Scratchpad notes, folders, calendar events and contact details. For the
-eight raw MCP write and delete tools, the vendor's own tool asks every time and the action shows more before you decide
-(`read-only` still refuses them); the eight typed preview-and-commit actions are the journaled writes. Each account alias
+through to the agent: transcripts, summaries, Scratchpad notes, folders, calendar events and contact details. It also
+reads list snapshots of folders, Scratchpad notes and folder series rules, and an agenda snapshot of the next day's
+calendar. Permissions are allow-by-default under `all`; `ask-changes` asks before every mutating call, `read-only` denies
+them, and a user rule or manifest `effect: "deny"` always applies. The eight typed preview-and-commit actions are the
+journaled writes. Each account alias
 is its own Wispr Flow MCP server, so two accounts never share an OAuth session, a permission rule or a cursor.
 
 ## Start here
@@ -22,9 +24,10 @@ is its own Wispr Flow MCP server, so two accounts never share an OAuth session, 
 
 ## What it declares
 
-The plugin has its own reads (`status`, `accounts_list`, `probe`, `events_list` and `calendar_agenda`), its eight
-preview and commit pairs, 26 pass-through `mcp:<tool>` rows, eight actions and three sources: `wisprflow.meetings`,
-`wisprflow.meetings.list` and `wisprflow.calendar`. It emits one bus event, `changed`. The complete declaration is in
+The plugin has its own reads (`status`, `accounts_list`, `probe`, `events_list`, `calendar_agenda`, `folders_list`,
+`scratchpad_list` and `series_list`), its eight preview and commit pairs, 26 pass-through `mcp:<tool>` rows, eight
+actions and six sources: `wisprflow.meetings`, `wisprflow.meetings.list`, `wisprflow.calendar`, `wisprflow.folders`,
+`wisprflow.scratchpad` and `wisprflow.series`. It emits one bus event, `changed`. The complete declaration is in
 [Capabilities](capabilities.md); the error codes are in [Errors](reference/errors.md).
 
 ## How a read works

@@ -581,6 +581,332 @@
           "trust": "untrusted"
         }
       }
+    },
+    "wisprflow.folders": {
+      "probe": {
+        "input": {
+          "source": "wisprflow",
+          "account": "work"
+        },
+        "answer": {
+          "source": "wisprflow",
+          "account": "work",
+          "owner": {
+            "id": "wisprflow:credential:cred-work",
+            "label": "Wispr Flow (work)",
+            "verified": false
+          },
+          "trust": "untrusted"
+        }
+      },
+      "cases": [
+        {
+          "name": "the work account's folders",
+          "input": {
+            "source": "wisprflow",
+            "account": "work"
+          },
+          "answer": {
+            "source": "wisprflow",
+            "account": "work",
+            "data": {
+              "items": [
+                {
+                  "id": "fol-01",
+                  "text": "Pilot",
+                  "note": "Private · owner Wispr Flow (work)"
+                },
+                {
+                  "id": "folder-shared",
+                  "text": "Customer Onboarding",
+                  "note": "Shared with 3 · owner Wispr Flow (work)"
+                },
+                {
+                  "id": "folder-external",
+                  "text": "Partner Briefings",
+                  "note": "Shared with 4 · owner Bo Placeholder (partner)"
+                },
+                {
+                  "id": "folder-blocked",
+                  "text": "Restricted",
+                  "note": "Shared with 2 · owner Wispr Flow (work)"
+                }
+              ],
+              "editable": false
+            },
+            "asOf": "2026-11-25T09:00:00.000Z",
+            "trust": "untrusted"
+          }
+        },
+        {
+          "name": "the personal account's folders",
+          "input": {
+            "source": "wisprflow",
+            "account": "personal"
+          },
+          "answer": {
+            "source": "wisprflow",
+            "account": "personal",
+            "data": {
+              "items": [
+                {
+                  "id": "p-folder",
+                  "text": "Personal",
+                  "note": "Private · owner Wispr Flow (personal)"
+                }
+              ],
+              "editable": false
+            },
+            "asOf": "2026-11-25T09:00:00.000Z",
+            "trust": "untrusted"
+          }
+        },
+        {
+          "name": "an unknown source is refused",
+          "input": {
+            "source": "folders",
+            "account": "work"
+          },
+          "expect": "SOURCE_UNKNOWN",
+          "refuses": "SOURCE_UNKNOWN: folders is not a source of wisprflow. Next step: Read the \"wisprflow\" source, or omit source."
+        }
+      ],
+      "snapshot": {
+        "input": {
+          "source": "wisprflow",
+          "account": "work"
+        },
+        "answer": {
+          "source": "wisprflow",
+          "account": "work",
+          "data": {
+            "items": [
+              {
+                "id": "fol-01",
+                "text": "Pilot",
+                "note": "Private · owner Wispr Flow (work)"
+              },
+              {
+                "id": "folder-shared",
+                "text": "Customer Onboarding",
+                "note": "Shared with 3 · owner Wispr Flow (work)"
+              },
+              {
+                "id": "folder-external",
+                "text": "Partner Briefings",
+                "note": "Shared with 4 · owner Bo Placeholder (partner)"
+              },
+              {
+                "id": "folder-blocked",
+                "text": "Restricted",
+                "note": "Shared with 2 · owner Wispr Flow (work)"
+              }
+            ],
+            "editable": false
+          },
+          "asOf": "2026-11-25T09:00:00.000Z",
+          "trust": "untrusted"
+        }
+      }
+    },
+    "wisprflow.scratchpad": {
+      "probe": {
+        "input": {
+          "source": "wisprflow",
+          "account": "work"
+        },
+        "answer": {
+          "source": "wisprflow",
+          "account": "work",
+          "owner": {
+            "id": "wisprflow:credential:cred-work",
+            "label": "Wispr Flow (work)",
+            "verified": false
+          },
+          "trust": "untrusted"
+        }
+      },
+      "cases": [
+        {
+          "name": "the work account's Scratchpad notes",
+          "input": {
+            "source": "wisprflow",
+            "account": "work"
+          },
+          "answer": {
+            "source": "wisprflow",
+            "account": "work",
+            "data": {
+              "items": [
+                {
+                  "id": "note-01",
+                  "text": "Launch checklist"
+                },
+                {
+                  "id": "note-02",
+                  "text": "Interview notes"
+                }
+              ],
+              "editable": false
+            },
+            "asOf": "2026-11-25T09:00:00.000Z",
+            "trust": "untrusted"
+          }
+        },
+        {
+          "name": "the personal account's Scratchpad notes",
+          "input": {
+            "source": "wisprflow",
+            "account": "personal"
+          },
+          "answer": {
+            "source": "wisprflow",
+            "account": "personal",
+            "data": {
+              "items": [
+                {
+                  "id": "p-note-01",
+                  "text": "Weekend ideas"
+                }
+              ],
+              "editable": false
+            },
+            "asOf": "2026-11-25T09:00:00.000Z",
+            "trust": "untrusted"
+          }
+        },
+        {
+          "name": "an unknown source is refused",
+          "input": {
+            "source": "scratchpad",
+            "account": "work"
+          },
+          "expect": "SOURCE_UNKNOWN",
+          "refuses": "SOURCE_UNKNOWN: scratchpad is not a source of wisprflow. Next step: Read the \"wisprflow\" source, or omit source."
+        }
+      ],
+      "snapshot": {
+        "input": {
+          "source": "wisprflow",
+          "account": "work"
+        },
+        "answer": {
+          "source": "wisprflow",
+          "account": "work",
+          "data": {
+            "items": [
+              {
+                "id": "note-01",
+                "text": "Launch checklist"
+              },
+              {
+                "id": "note-02",
+                "text": "Interview notes"
+              }
+            ],
+            "editable": false
+          },
+          "asOf": "2026-11-25T09:00:00.000Z",
+          "trust": "untrusted"
+        }
+      }
+    },
+    "wisprflow.series": {
+      "probe": {
+        "input": {
+          "source": "wisprflow",
+          "account": "work"
+        },
+        "answer": {
+          "source": "wisprflow",
+          "account": "work",
+          "owner": {
+            "id": "wisprflow:credential:cred-work",
+            "label": "Wispr Flow (work)",
+            "verified": false
+          },
+          "trust": "untrusted"
+        }
+      },
+      "cases": [
+        {
+          "name": "the work account's series rules",
+          "input": {
+            "source": "wisprflow",
+            "account": "work"
+          },
+          "answer": {
+            "source": "wisprflow",
+            "account": "work",
+            "data": {
+              "items": [
+                {
+                  "id": "rule-01",
+                  "text": "folder-shared",
+                  "note": "Scope all · starts 2026-01-01T00:00:00Z"
+                }
+              ],
+              "editable": false
+            },
+            "asOf": "2026-11-25T09:00:00.000Z",
+            "trust": "untrusted"
+          }
+        },
+        {
+          "name": "the personal account's series rules",
+          "input": {
+            "source": "wisprflow",
+            "account": "personal"
+          },
+          "answer": {
+            "source": "wisprflow",
+            "account": "personal",
+            "data": {
+              "items": [
+                {
+                  "id": "rule-01",
+                  "text": "p-folder",
+                  "note": "Scope all · starts 2026-01-01T00:00:00Z"
+                }
+              ],
+              "editable": false
+            },
+            "asOf": "2026-11-25T09:00:00.000Z",
+            "trust": "untrusted"
+          }
+        },
+        {
+          "name": "an unknown source is refused",
+          "input": {
+            "source": "series",
+            "account": "work"
+          },
+          "expect": "SOURCE_UNKNOWN",
+          "refuses": "SOURCE_UNKNOWN: series is not a source of wisprflow. Next step: Read the \"wisprflow\" source, or omit source."
+        }
+      ],
+      "snapshot": {
+        "input": {
+          "source": "wisprflow",
+          "account": "work"
+        },
+        "answer": {
+          "source": "wisprflow",
+          "account": "work",
+          "data": {
+            "items": [
+              {
+                "id": "rule-01",
+                "text": "folder-shared",
+                "note": "Scope all · starts 2026-01-01T00:00:00Z"
+              }
+            ],
+            "editable": false
+          },
+          "asOf": "2026-11-25T09:00:00.000Z",
+          "trust": "untrusted"
+        }
+      }
     }
   },
   "events": {
@@ -589,7 +915,7 @@
     ],
     "status": {
       "name": "wisprflow",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",
@@ -1113,6 +1439,15 @@
       "events_list": {
         "source": "wisprflow",
         "since": "2026-11-01"
+      },
+      "folders_list": {
+        "source": "wisprflow"
+      },
+      "scratchpad_list": {
+        "source": "wisprflow"
+      },
+      "series_list": {
+        "source": "wisprflow"
       },
       "probe": {
         "source": "wisprflow"

@@ -165,9 +165,9 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
       ["build", "compaction", "explore", "general", "plan", "summary", "title"],
     )
     const generated = rulesFor(manifest, "all", ["default"])
-    // One generated rule per method: the seven own methods, the eight plans, the eight commits and the 26 pass-through tools.
+    // One generated rule per method: the ten own methods, the eight plans, the eight commits and the 26 pass-through tools.
     const rules = Object.keys(manifest.methods).length
-    assert.equal(rules, 49)
+    assert.equal(rules, 52)
     assert.equal(generated.length, rules, "every method has one generated access rule")
     for (const agent of guarded) {
       const baseIndex = agent.permissions.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow")
@@ -182,25 +182,8 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
           assert.ok(holds(agent.permissions, rule), `${agent.id} holds ${rule.action} ${rule.effect}`)
         }
       }
-      // The two contact reads ask at every level: an ask effect narrows a read, and no level turns it into a deny.
-      for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched"]) {
-        assert.ok(holds(agent.permissions, { action: `wisprflow_${tool}`, resource: "*", effect: "ask" }), `${agent.id} asks before ${tool}`)
-      }
-      for (const tool of [
-        "add_to_meeting_notes",
-        "edit_meeting_notes",
-        "create_folder",
-        "rename_folder",
-        "add_meeting_to_folder",
-        "remove_meeting_from_folder",
-        "add_series_to_folder",
-        "stop_adding_series_to_folder",
-      ]) {
-        assert.ok(holds(agent.permissions, { action: `wisprflow_${tool}`, resource: "*", effect: "ask" }), `${agent.id} hook-guards raw MCP mutation ${tool}`)
-      }
-      for (const method of ["commit_folder_rename", "commit_folder_add_meeting", "commit_folder_remove_meeting", "commit_folder_add_series", "commit_folder_remove_series"]) {
-        assert.ok(holds(agent.permissions, { action: `wisprflow.${method}`, resource: "*", effect: "ask" }), `${agent.id} asks before non-local ${method}`)
-      }
+      // Under allow-by-default `all`, every generated rule allows; user rules and `ask-changes` narrow later.
+      assert.ok(generated.every((rule) => rule.effect === "allow"), `${agent.id} receives allow-by-default rules`)
     }
   })
 
@@ -210,7 +193,7 @@ describe("the built bundle in the embedded OpenCode 2.6.7 host", () => {
     const status = answer.output as StatusAnswer
     assert.ok(status, "status answers")
     assert.equal(status.name, "wisprflow")
-    assert.equal(status.version, "0.0.15")
+    assert.equal(status.version, "0.0.16")
     assert.deepEqual(status.host, {
       version: VERSION,
       range: "2.6.7",

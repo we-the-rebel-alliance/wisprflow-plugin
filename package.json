@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/wisprflow-plugin",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "private": true,
   "description": "OpenCode plugin for Wispr Flow: Notetaker meetings, transcripts, summaries, Scratchpad notes, folders and its calendar",
   "keywords": [
@@ -87,7 +87,7 @@
             "read-only"
           ],
           "default": "all",
-          "description": "How much the plugin's methods may do."
+          "description": "How much the plugin's methods may do: \"all\" runs every non-denied method without asking, \"ask-changes\" prompts for mutating methods, and \"read-only\" denies mutating methods. User OpenCode rules and a method's effect \"deny\" always apply."
         },
         "accounts": {
           "type": "object",
@@ -138,13 +138,11 @@
       },
       "accounts_add": {
         "class": "admin",
-        "accounts": "none",
-        "effect": "ask"
+        "accounts": "none"
       },
       "accounts_remove": {
         "class": "admin",
-        "accounts": "none",
-        "effect": "ask"
+        "accounts": "none"
       },
       "probe": {
         "class": "read",
@@ -180,7 +178,6 @@
       },
       "mcp:get_meeting_participants_enriched": {
         "class": "read",
-        "effect": "ask",
         "accounts": "none",
         "operations": [
           "get_meeting_participants_enriched"
@@ -188,7 +185,6 @@
       },
       "mcp:get_participant_contacts": {
         "class": "read",
-        "effect": "ask",
         "accounts": "none",
         "operations": [
           "get_participant_contacts"
@@ -276,64 +272,56 @@
         "accounts": "none",
         "operations": [
           "add_to_meeting_notes"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:edit_meeting_notes": {
         "class": "write",
         "accounts": "none",
         "operations": [
           "edit_meeting_notes"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:create_folder": {
         "class": "write",
         "accounts": "none",
         "operations": [
           "create_folder"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:rename_folder": {
         "class": "write",
         "accounts": "none",
         "operations": [
           "rename_folder"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:add_meeting_to_folder": {
         "class": "share",
         "accounts": "none",
         "operations": [
           "add_meeting_to_folder"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:remove_meeting_from_folder": {
         "class": "delete",
         "accounts": "none",
         "operations": [
           "remove_meeting_from_folder"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:add_series_to_folder": {
         "class": "share",
         "accounts": "none",
         "operations": [
           "add_series_to_folder"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:stop_adding_series_to_folder": {
         "class": "delete",
         "accounts": "none",
         "operations": [
           "stop_adding_series_to_folder"
-        ],
-        "effect": "ask"
+        ]
       },
       "mcp:get_meeting_attachments": {
         "class": "read",
@@ -354,6 +342,27 @@
         "accounts": "optional",
         "operations": [
           "list_upcoming_meetings"
+        ]
+      },
+      "folders_list": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "list_folders"
+        ]
+      },
+      "scratchpad_list": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "search_scratchpad_notes"
+        ]
+      },
+      "series_list": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "list_series_rules"
         ]
       },
       "plan_notes_append": {
@@ -410,8 +419,7 @@
         "operations": [
           "rename_folder",
           "list_folders"
-        ],
-        "effect": "ask"
+        ]
       },
       "plan_folder_add_meeting": {
         "class": "read",
@@ -428,8 +436,7 @@
         "operations": [
           "add_meeting_to_folder",
           "list_folders"
-        ],
-        "effect": "ask"
+        ]
       },
       "plan_folder_remove_meeting": {
         "class": "read",
@@ -446,8 +453,7 @@
         "operations": [
           "remove_meeting_from_folder",
           "list_folders"
-        ],
-        "effect": "ask"
+        ]
       },
       "plan_folder_add_series": {
         "class": "read",
@@ -464,8 +470,7 @@
         "operations": [
           "add_series_to_folder",
           "list_folders"
-        ],
-        "effect": "ask"
+        ]
       },
       "plan_folder_remove_series": {
         "class": "read",
@@ -484,8 +489,7 @@
           "stop_adding_series_to_folder",
           "list_series_rules",
           "list_folders"
-        ],
-        "effect": "ask"
+        ]
       }
     },
     "sources": [
@@ -562,6 +566,87 @@
         "operations": [
           "list_upcoming_meetings"
         ],
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 65536
+      },
+      {
+        "id": "wisprflow.folders",
+        "kind": "snapshot",
+        "category": "meeting",
+        "output": "list",
+        "method": "folders_list",
+        "input": {
+          "source": "wisprflow"
+        },
+        "service": {
+          "id": "wisprflow.meetings",
+          "label": "Meetings"
+        },
+        "operations": [
+          "list_folders"
+        ],
+        "signals": [
+          "bus"
+        ],
+        "cadence": {
+          "suggestMinutes": 5
+        },
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 65536
+      },
+      {
+        "id": "wisprflow.scratchpad",
+        "kind": "snapshot",
+        "category": "document",
+        "output": "list",
+        "method": "scratchpad_list",
+        "input": {
+          "source": "wisprflow"
+        },
+        "service": {
+          "id": "wisprflow.scratchpad",
+          "label": "Scratchpad"
+        },
+        "operations": [
+          "search_scratchpad_notes"
+        ],
+        "cadence": {
+          "suggestMinutes": 5
+        },
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 65536
+      },
+      {
+        "id": "wisprflow.series",
+        "kind": "snapshot",
+        "category": "meeting",
+        "output": "list",
+        "method": "series_list",
+        "input": {
+          "source": "wisprflow"
+        },
+        "service": {
+          "id": "wisprflow.meetings",
+          "label": "Meetings"
+        },
+        "operations": [
+          "list_series_rules"
+        ],
+        "signals": [
+          "bus"
+        ],
+        "cadence": {
+          "suggestMinutes": 5
+        },
         "private": true,
         "cost": {
           "class": "free"
@@ -1482,7 +1567,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

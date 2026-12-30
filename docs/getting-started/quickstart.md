@@ -6,7 +6,7 @@ This path starts from nothing and ends with the agent reading one meeting and on
 ## 1. Install and sign in
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16
 opencode mcp auth wisprflow
 ```
 
@@ -56,14 +56,15 @@ Read the transcript of my last Wispr Flow meeting.
 
 The agent uses the host's `wisprflow_get_meeting` pass-through tool with `meeting_id` and `view_transcript: {}`, or
 `wisprflow_search_meetings` to find the meeting first. A transcript, a summary, a Scratchpad note, a folder and a
-calendar event are all Wispr Flow's own MCP tools. Each keeps the class the plugin declares: a read runs, and the two
-contact-data tools ask at every access level.
+calendar event are all Wispr Flow's own MCP tools. Each keeps the class the plugin declares: permissions are
+allow-by-default under `all`, `ask-changes` asks before every mutating call, `read-only` denies them, and a user rule or
+manifest `effect: "deny"` always applies.
 
 Every typed write, for notes or folders, is a preview and a commit: the preview changes nothing, shows the exact text,
-folder target and audience, and the commit runs only after the host asks or accepts a valid action grant. Non-local
-folder commits ask at every access level; for the eight raw MCP write and delete tools, the vendor's own tool asks every
-time and the action shows more before you decide (`read-only` still refuses them), and adding to an
-external-company folder requires `confirm_external: true` after naming the folder's owner (removing works without it). The plugin cannot change a meeting's sharing setting or invite anyone; it returns
+folder target and audience, and the commit runs under the same permission policy or with a valid action grant. Adding
+to an external-company folder requires `confirm_external: true` after naming the folder's owner (removing works without
+it). The snapshot reads `calendar_agenda`, `folders_list`, `scratchpad_list` and `series_list` take only `source` and
+`account`. The plugin cannot change a meeting's sharing setting or invite anyone; it returns
 only the meeting's existing `"share_link"`, and the person changes sharing in the Wispr Flow app.
 
 ## 5. Add a second account
@@ -74,7 +75,7 @@ Add an alias, then sign in to its own server:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15",
+      "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16",
       "options": { "accounts": { "work": {}, "personal": {} } }
     }
   ]

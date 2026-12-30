@@ -97,6 +97,26 @@ export const SECRET: Meeting = {
   attendees: [],
 }
 
+/** One Scratchpad note, as `search_scratchpad_notes` answers it. */
+export interface ScratchpadNote {
+  readonly id: string
+  readonly title: string
+  readonly preview?: string
+  readonly modified_at: string
+}
+
+/** The work account's Scratchpad notes, newest first; one title holds a secret so the snapshot refuses it. */
+export const SCRATCHPAD: readonly ScratchpadNote[] = [
+  { id: "note-01", title: "Launch checklist", preview: "Ship the plugin.", modified_at: "2026-11-20T10:00:00Z" },
+  { id: "note-02", title: "Interview notes", preview: "Questions for Dana.", modified_at: "2026-11-18T09:30:00Z" },
+  { id: "note-03", title: SECRET_TITLE, modified_at: "2026-11-17T08:00:00Z" },
+]
+
+/** The personal account's own Scratchpad note. */
+export const PERSONAL_SCRATCHPAD: readonly ScratchpadNote[] = [
+  { id: "p-note-01", title: "Weekend ideas", modified_at: "2026-11-19T08:00:00Z" },
+]
+
 interface FakeSearch {
   readonly search: (input: Record<string, unknown>) => Promise<unknown>
   readonly calls: Record<string, unknown>[]

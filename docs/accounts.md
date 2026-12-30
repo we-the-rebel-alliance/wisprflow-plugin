@@ -18,8 +18,8 @@ The account profile has no fields: the alias names the server, and nothing else 
 
 ## Picking an account
 
-Pass `account: "<alias>"` on `events_list`, `calendar_agenda`, `probe` and every `plan_*` method; `status` and
-`accounts_list` take no account. With one alias it may be left out. With two aliases and no account, the call is
+Pass `account: "<alias>"` on `events_list`, `calendar_agenda`, `folders_list`, `scratchpad_list`, `series_list`,
+`probe` and every `plan_*` method; `status` and `accounts_list` take no account. With one alias it may be left out. With two aliases and no account, the call is
 refused with `ACCOUNT_REQUIRED`, whose next step lists the aliases. An alias the plugin does not serve is
 `ACCOUNT_UNKNOWN`.
 
@@ -32,9 +32,9 @@ changes the owner id, and a cursor from the old sign-in is `ACCOUNT_MISMATCH`.
 The 26 pass-through MCP tools take no `account`: their alias is the server that owns them. A rule or a grant for
 `work` reaches `wisprflow-work_<tool>` only, never `wisprflow-personal_<tool>`. The host registers each server with one
 prefix: `default` is `wisprflow` and an alias is `wisprflow-<alias>`, including an alias named `wisprflow`, which gets
-`wisprflow-wisprflow`, never a doubled tool prefix. The read pass-through tools run under the generated rules; for the
-eight raw MCP write and delete tools, the vendor's own tool asks every time and the action shows more before you decide
-(`read-only` still refuses them, and a commit asks at most once with its fresh inner call id).
+`wisprflow-wisprflow`, never a doubled tool prefix. Every pass-through tool follows its class and the access level:
+permissions are allow-by-default under `all`, `ask-changes` asks before every mutating call, `read-only` denies them,
+and an explicit user rule or manifest `effect: "deny"` always applies.
 
 Sign-in belongs to OpenCode. Requested provider scopes appear at review, verified grants appear after connection, and the
 plugin requests no OpenCode scope of its own. A wrong account, stale callback or limited grant does not become a verified

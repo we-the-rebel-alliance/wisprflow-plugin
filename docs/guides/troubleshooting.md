@@ -20,9 +20,8 @@ The plugin serves several aliases and the call names none. Pass `account`, one o
 `UNAVAILABLE` on a read means the vendor's MCP server is not connected, or the plugin could not read the answer as a
 whole: retry once, then call `status`; a server that stays missing usually needs a restart. On a write commit,
 `UNAVAILABLE` can mean the change was dispatched and its outcome is uncertain: do not retry automatically, check the
-folder, meeting or rule state with a read, and preview a new attempt only after the person asks. For the eight raw MCP
-write and delete tools, the vendor's own tool asks every time and the action shows more before you decide (`read-only`
-still refuses them).
+folder, meeting or rule state with a read, and preview a new attempt only after the person asks. Raw MCP mutation
+tools follow their class and the access rules, and the action shows more before you decide.
 
 ## `CURSOR_INVALID` or `ACCOUNT_MISMATCH`
 
@@ -36,13 +35,13 @@ A meeting is listed once it started two hours ago, when its notes are most likel
 locks meetings older than 30 days, so a read that starts more than 29 days ago answers a `gap` and restarts at 29 days
 ago. Pass `since`, or the previous cursor, to read a longer window. An empty page is not a failed one.
 
-## A tool asks every time
+## A tool asks for permission
 
-`get_participant_contacts` and `get_meeting_participants_enriched` are `ask` at every access level because they return
-other people's contact data. The non-local folder commits ask at every level too because a shared folder reaches other
-people. The person answers the ask. Adding a meeting or series to an external-company folder requires
-`confirm_external: true` after naming the folder's owner; removing a meeting from an external-company folder works
-without `confirm_external`.
+Permissions are allow-by-default under `all`; add an OpenCode `ask` rule or set `options.access` to `ask-changes` to
+prompt before mutating calls. `get_participant_contacts` and `get_meeting_participants_enriched` are ordinary reads
+under `all`, so add an explicit `ask` rule if the person wants a prompt for other people's contact data. Adding a
+meeting or series to an external-company folder requires `confirm_external: true` after naming the folder's owner;
+removing a meeting from an external-company folder works without `confirm_external`.
 
 ## `HOST_UNTESTED`
 
@@ -51,8 +50,8 @@ OpenCode is not the supported release `2.6.7`. The plugin still starts and repor
 
 ## `PERMISSION_DENIED`
 
-The person's own rules refused the call. Change the rule or the `access` level; the plugin never
-routes around a refusal.
+The person's rules, `read-only`, `ask-changes` or a declined ask refused the call. Change the rule or the `access`
+level; the plugin never routes around a refusal.
 
 ## `SCHEMA_VIOLATION` from setup
 

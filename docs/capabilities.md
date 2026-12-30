@@ -40,6 +40,9 @@ Every method, source, action and bus event the manifest declares.
 | `mcp:get_meeting_attachments` | read | none | `get_meeting_attachments` |
 | `mcp:list_series_rules` | read | none | `list_series_rules` |
 | `calendar_agenda` | read | optional | `list_upcoming_meetings` |
+| `folders_list` | read | optional | `list_folders` |
+| `scratchpad_list` | read | optional | `search_scratchpad_notes` |
+| `series_list` | read | optional | `list_series_rules` |
 | `plan_notes_append` | read | optional | none |
 | `commit_notes_append` | write | none | `add_to_meeting_notes` |
 | `plan_notes_edit` | read | optional | none |
@@ -64,6 +67,9 @@ Every method, source, action and bus event the manifest declares.
 | `wisprflow.meetings` | events | `meeting` | `events_list` | meeting | true | `search_meetings` | free |
 | `wisprflow.meetings.list` | snapshot | `list` | `events_list` | meeting | true | `search_meetings` | free |
 | `wisprflow.calendar` | snapshot | `agenda` | `calendar_agenda` | calendar | true | `list_upcoming_meetings` | free |
+| `wisprflow.folders` | snapshot | `list` | `folders_list` | meeting | true | `list_folders` | free |
+| `wisprflow.scratchpad` | snapshot | `list` | `scratchpad_list` | document | true | `search_scratchpad_notes` | free |
+| `wisprflow.series` | snapshot | `list` | `series_list` | meeting | true | `list_series_rules` | free |
 
 ### Actions
 
@@ -98,33 +104,44 @@ Every method, source, action and bus event the manifest declares.
   method answers the `wisprflow.meetings.list` snapshot: up to 50 meeting titles from the window the free plan shows,
   newest first, never editable, and it refuses any undeclared input field.
 - **The 26 `mcp:` methods** are Wispr Flow's own MCP tools, passed through by the vendor's server. The plugin declares
-  each one so its class and access rule are known before it runs, but it does not proxy them. Two are `ask`:
-  `get_participant_contacts` and `get_meeting_participants_enriched`, because they return other people's email
-  addresses, job titles, companies and contact ids. The two folder-adding tools `add_meeting_to_folder` and
-  `add_series_to_folder` are class `share` because a shared folder widens access; `remove_meeting_from_folder` and
-  `stop_adding_series_to_folder` are class `delete`, and the note, folder create and rename tools are class `write`.
-  All eight raw MCP mutation tools carry `effect: ask`: the vendor's own tool asks every time, and the action shows
-  more before you decide (`read-only` still refuses them, and a commit asks at most once with its fresh inner call id). Prefer
-  the typed actions below; folder previews read `list_folders` (and `list_series_rules` for series rules) only
-  to disclose targets and audiences.
+  each one so its class and access rule are known before it runs, but it does not proxy them. The two contact-data
+  reads `get_participant_contacts` and `get_meeting_participants_enriched` return other people's email addresses, job
+  titles, companies and contact ids, and are ordinary reads under allow-by-default permissions; an explicit user rule
+  asks or denies them. The two folder-adding tools `add_meeting_to_folder` and `add_series_to_folder` are class
+  `share` because a shared folder widens access; `remove_meeting_from_folder` and `stop_adding_series_to_folder` are
+  class `delete`, and the note, folder create and rename tools are class `write`. No `mcp:` row carries `effect: ask`:
+  under `all` every non-denied tool runs without forcing a prompt, `ask-changes` asks before every mutating call, and
+  `read-only` denies them. Prefer the typed actions below; folder previews read `list_folders` (and `list_series_rules`
+  for series rules) only to disclose targets and audiences.
 - **`calendar_agenda`** reads the `wisprflow.calendar` snapshot: the next 24 hours of upcoming meetings on one
   account's calendar, as the contract's `agenda` output, soonest first. An event without an id or a start is left out,
   an event whose title, place, calendar or link holds a secret is left out, and the answer fits 64 KB.
+- **`folders_list`**, **`scratchpad_list`** and **`series_list`** read the `wisprflow.folders`, `wisprflow.scratchpad`
+  and `wisprflow.series` snapshots as the contract's `list` output: up to 50 items, never editable, each with an id and
+  bounded one-line text. Folders keep the provider's own-first order with a bounded owner and sharing note; Scratchpad
+  notes are newest first and an untitled note is named `Untitled note`; series rules carry the folder, scope and
+  `starts_from`. A title or label holding a secret is left out, and each answer fits 64 KB. All three take only
+  `source` `wisprflow` and `account`, and refuse any extra input.
 - **The sources** are `wisprflow.meetings` (events: `meeting`, category `meeting`, private, free, 256 KB per page),
-  `wisprflow.meetings.list` (snapshot: the `list` shape, category `meeting`, private, free, 64 KB per answer) and
-  `wisprflow.calendar` (snapshot: the `agenda` shape, category `calendar`, private, free, 64 KB per answer). All three
-  are whole-source reads. No source declares a `scope` filter: `events_list` refuses `scope`, its list snapshot refuses
-  every extra key, and `calendar_agenda` refuses any input beyond `source`. No source declares `identityService`; owner
-  identity is the unverified OpenCode credential and actors stay observed `mailto:` or `name:` values. The two meeting
-  sources share the `Meetings` service, a 5-minute suggested cadence, the `search_meetings` operation and the `bus`
-  signal, which is how the eight writes announce a change; the calendar source declares the `list_upcoming_meetings`
-  operation and no signal, because it is read only.
+  `wisprflow.meetings.list` (snapshot: the `list` shape, category `meeting`, private, free, 64 KB per answer),
+  `wisprflow.calendar` (snapshot: the `agenda` shape, category `calendar`, private, free, 64 KB per answer),
+  `wisprflow.folders` (snapshot: the `list` shape, category `meeting`, private, free, 64 KB per answer),
+  `wisprflow.scratchpad` (snapshot: the `list` shape, category `document`, private, free, 64 KB per answer) and
+  `wisprflow.series` (snapshot: the `list` shape, category `meeting`, private, free, 64 KB per answer). All six are
+  whole-source reads. No source declares a `scope` filter: `events_list` refuses `scope`, its list snapshot refuses
+  every extra key, and `calendar_agenda`, `folders_list`, `scratchpad_list` and `series_list` refuse any input beyond
+  `source`. No source declares `identityService`; owner identity is the unverified OpenCode credential and actors stay
+  observed `mailto:` or `name:` values. The meetings, folders and series sources share the `Meetings` service, a
+  5-minute suggested cadence and the `bus` signal, which is how the eight writes announce a change; the calendar source
+  declares the `list_upcoming_meetings` operation and no signal, and the Scratchpad source declares
+  `search_scratchpad_notes` and no signal, because neither is written here.
 - **Eight writes, each a preview and a commit.** A preview is class `read` and plans the change; it writes nothing and
   calls no write tool, reading `list_folders` and `list_series_rules` only to disclose the folder target, audience and
   series consequences. Notes previews carry the exact text in `output.added_text` or `output.old_text` and
   `output.new_text`; folder previews carry the folder name and audience. A commit takes only the `planId` its preview
-  answered and runs one vendor tool from the plan it kept, once, emitting one `changed` nudge. Non-local folder
-  commits carry method `effect: ask`; local note and folder-create commits do not. Commit answers preserve the
+  answered and runs one vendor tool from the plan it kept, once, emitting one `changed` nudge. Under `all` every
+  non-denied commit runs without forcing a prompt; `ask-changes` asks before every commit, `read-only` denies them, and
+  a user rule or manifest `effect: "deny"` always applies. Commit answers preserve the
   provider's `scope` (which can be wider than requested), `incomplete` with `incomplete_reason`, added and removed
   counts, `unchecked_count`, `stopped`, `already_*` flags and `note`. Each action carries a title, a description,
   titled inputs, its effect list and explicit reversibility. A note append, a note edit and a private folder create are

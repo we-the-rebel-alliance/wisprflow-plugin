@@ -48,8 +48,8 @@ committed copy is stale.
 ## The contract pin
 
 `package.json` pins the contract to a release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1` (commit
-`ac7885054679c116c4df5633dfd6a258063fd324`), and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3` (commit
+`cccf84a31421717b335bde9f7d06bf86e5a863ec`), and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https://`, so a runner needs no SSH key.

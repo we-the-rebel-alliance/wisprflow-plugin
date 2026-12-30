@@ -331,7 +331,7 @@ test("an ambiguous commit failure leaves the plan spent, reports the uncertainty
   }
 })
 
-test("act runs an unhosted commit through ctx.permission.assert, and writes nothing when the person declines", async () => {
+test("act runs an unhosted commit through ctx.permission.assert under allow-by-default, and writes nothing when the person declines", async () => {
   const root = mkdtempSync(join(tmpdir(), "wisprflow-act-"))
   const fake = fakeHost()
   const runtime = runtimeFor(fake)
@@ -359,13 +359,13 @@ test("act runs an unhosted commit through ctx.permission.assert, and writes noth
     const committed = await act(host, { installed, action, grant: actGrant(action), consumer: CONSUMER, phase: "commit", planId: preview.preview.planId })
     assert.equal(committed.ok, true, committed.ok ? "" : committed.failure.message)
     assert.ok(fake.calls.slice(before).some((call) => call.tool === "create_folder"), "the unhosted commit wrote once")
-    const ask = asks.findLast((request) => request["action"] === "wisprflow.commit_folder_create")
-    assert.ok(ask !== undefined, "the commit asked through ctx.permission.assert")
-    const metadata = ask["metadata"] as { required?: unknown; input?: { planId?: unknown; account?: unknown } }
-    assert.equal(metadata.required, true)
+    const gate = asks.findLast((request) => request["action"] === "wisprflow.commit_folder_create")
+    assert.ok(gate !== undefined, "the commit passed through ctx.permission.assert")
+    const metadata = gate["metadata"] as { required?: unknown; input?: { planId?: unknown; account?: unknown } }
+    assert.notEqual(metadata.required, true, "allow-by-default does not force a fresh question under all")
     assert.equal(metadata.input?.planId, preview.preview.planId)
     assert.equal(metadata.input?.account, "work")
-    assert.equal(Object.hasOwn(ask, "save"), false, "a forced question offers no saved answer")
+    assert.equal(Object.hasOwn(gate, "save"), false, "an RPC call never saves an answer")
 
     const second = await act(host, { installed, action, grant: actGrant(action), consumer: CONSUMER, phase: "preview", input: { name: "Second" } })
     assert.equal(second.ok, true)

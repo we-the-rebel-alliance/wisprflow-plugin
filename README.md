@@ -47,10 +47,11 @@ else.
 - Read on from a cursor that is bound to the account, so a restart continues where it stopped and another account's
   cursor is refused.
 - Read transcripts, summaries, Scratchpad notes, folders, calendar events and contact details through Wispr Flow's own
-  26 MCP tools, and read the next day's agenda as a snapshot.
+  26 MCP tools, and read snapshots of the next day's agenda, folders, Scratchpad notes and folder series rules.
 - Write a note, create or rename a folder, and file a meeting or a whole series into a folder, each as a preview a
-  person confirms before it changes anything. Previews show the exact text, folder target and audience; the vendor's own
-  write and delete tools ask every time, and the action shows more before you decide (`read-only` still refuses them).
+  person confirms before it changes anything. Previews show the exact text, folder target and audience. Permissions are
+  allow-by-default under `all`; `ask-changes` asks before every mutating call, `read-only` denies them, and a user rule
+  or manifest `effect: "deny"` always applies.
 - Report every alias as `ready`, `needs_sign_in` or `error`, and name the signed-in owner of one alias.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
@@ -63,13 +64,13 @@ else.
 - **Not for:** the plugin protocol, the host that loads it or another vendor's integration.
   [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
   and the fence; OpenCode hosts and loads the plugin; and each other provider's plugin holds its own integration with
-  its vendor's API or MCP server. This repository is Wispr Flow's meetings, calendar agenda and its eight typed writes
-  alone.
-- **Publishes:** the release `v0.0.15` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
+  its vendor's API or MCP server. This repository is Wispr Flow's meetings, folders, Scratchpad notes, series rules,
+  calendar agenda and its eight typed writes alone.
+- **Publishes:** the release `v0.0.16` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
   `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
   plugin-contract v0. Nothing is published to npm.
-- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.8.1, at commit `ac7885054679c116c4df5633dfd6a258063fd324`
+- **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`
   in `package-lock.json`; OpenCode's plugin API and SDK
   2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported beta target, `tested` empty
   pending release qualification, and other versions starting and reporting untested status, refusing only when a
@@ -82,7 +83,7 @@ else.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/ac7885054679c116c4df5633dfd6a258063fd324/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/cccf84a31421717b335bde9f7d06bf86e5a863ec/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 
 ## Highlights
@@ -107,25 +108,27 @@ The host chooses an available account method and verifies the selected account a
   after awaited reads and after host tool resolution before dispatch, refusing re-sign drift, stale targets,
   same-count audience swaps, name-only recipient fallbacks and changed series `starts_from` (which bounds
   `"remove_added"`, so that mode requires the exact `rule_id`). Each preview writes nothing and calls no write tool; each
-  commit runs one vendor tool from its plan, once, and nudges one `changed` event. The vendor's own write and delete
-  tools ask every time; the action shows more before you decide (`read-only` still refuses them, and a commit asks at most once).
-- **Privacy and identity.** All three sources are private with an explicit `meeting` or `calendar` category. No scope
-  filter or verified provider identity service is declared, and meeting events carry only the supplied summary and
-  labels.
-- **Three access levels.** `all`, `ask-changes` and `read-only` set the ceiling for every generated rule. The two
-  contact-data tools and the non-local folder commits ask at every level; for the eight action-backed raw MCP write and
-  delete tools, the vendor's own tool asks every time and the action shows more before you decide (`read-only` still
-  refuses them).
+  commit runs one vendor tool from its plan, once, and nudges one `changed` event. Raw MCP mutation tools follow their
+  class and the access rules; the typed action shows more before you decide.
+- **Privacy and identity.** All six sources are private with an explicit `meeting`, `document` or `calendar` category.
+  No scope filter or verified provider identity service is declared, and meeting events carry only the supplied
+  summary and labels.
+- **Allow-by-default permissions.** Under `all`, every non-denied method and pass-through tool runs without forcing a
+  prompt; `ask-changes` asks before every mutating call and `read-only` denies them. The person's own OpenCode rules,
+  operator policies and a manifest `effect: "deny"` always apply.
 - **Account-bound cursors.** A cursor from another account or an older sign-in is refused, never silently restarted.
 - **A calendar agenda.** `calendar_agenda` reads the next day of upcoming meetings as the contract's `agenda`
   snapshot, soonest first.
+- **Four more snapshots.** `folders_list`, `scratchpad_list` and `series_list` answer folders, recent Scratchpad notes
+  and folder series rules as the contract's `list` snapshot; `events_list` with `list: "meetings"` answers recent
+  meeting titles.
 - **Two agent skills.** `wisprflow` covers the reads and writes, and `wisprflow-meeting-brief` prepares a meeting
   brief.
 
 ## 30-second start
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16
 opencode mcp auth wisprflow
 ```
 
@@ -184,6 +187,9 @@ The declaration below is generated from the manifest.
 | `mcp:get_meeting_attachments` | read | none | `get_meeting_attachments` |
 | `mcp:list_series_rules` | read | none | `list_series_rules` |
 | `calendar_agenda` | read | optional | `list_upcoming_meetings` |
+| `folders_list` | read | optional | `list_folders` |
+| `scratchpad_list` | read | optional | `search_scratchpad_notes` |
+| `series_list` | read | optional | `list_series_rules` |
 | `plan_notes_append` | read | optional | none |
 | `commit_notes_append` | write | none | `add_to_meeting_notes` |
 | `plan_notes_edit` | read | optional | none |
@@ -208,6 +214,9 @@ The declaration below is generated from the manifest.
 | `wisprflow.meetings` | events | `meeting` | `events_list` | meeting | true | `search_meetings` | free |
 | `wisprflow.meetings.list` | snapshot | `list` | `events_list` | meeting | true | `search_meetings` | free |
 | `wisprflow.calendar` | snapshot | `agenda` | `calendar_agenda` | calendar | true | `list_upcoming_meetings` | free |
+| `wisprflow.folders` | snapshot | `list` | `folders_list` | meeting | true | `list_folders` | free |
+| `wisprflow.scratchpad` | snapshot | `list` | `scratchpad_list` | document | true | `search_scratchpad_notes` | free |
+| `wisprflow.series` | snapshot | `list` | `series_list` | meeting | true | `list_series_rules` | free |
 
 ### Actions
 

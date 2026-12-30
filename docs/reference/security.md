@@ -21,22 +21,24 @@ owner and reads no content, and it does not claim a provider scope the host has 
 therefore omits `scopeDescriptions` and `setup`: no reviewed provider scope dictionary or administrator registration is
 known to the plugin, unknown scopes stay visible verbatim, and the host still owns account selection and sign-in.
 
-The three sources declare no `identityService`. The owner is OpenCode's credential for the alias, marked
+The six sources declare no `identityService`. The owner is OpenCode's credential for the alias, marked
 `verified: false`, and event actors carry only the provider's observed `mailto:` addresses or `name:` labels. No provider
 issuer or subject identifier is invented, so attribution remains unresolved and addresses remain addresses.
 
 ## Sources, consent and sharing
 
-All three sources are personal (`private: true`): `wisprflow.meetings` and `wisprflow.meetings.list` are category
-`meeting`, and `wisprflow.calendar` is category `calendar`. Shared meetings, attendee contact details, notes, transcripts
-and calendar content stay private, and the event text carries the supplied summary only, never private notes or a
-transcript body. The plugin exposes no scope filter, so consent is whole-source within the declared cursor, time and
-limit parameters; an undeclared `scope` is refused before the provider is called. The two meeting sources advertise the
-one `bus` signal the eight commits actually emit.
+All six sources are personal (`private: true`): `wisprflow.meetings`, `wisprflow.meetings.list`,
+`wisprflow.folders` and `wisprflow.series` are category `meeting`, `wisprflow.calendar` is category `calendar`, and
+`wisprflow.scratchpad` is category `document`. Shared meetings, attendee contact details, notes, transcripts, folder
+metadata, Scratchpad notes, series rules and calendar content stay private, and the event text carries the supplied
+summary only, never private notes or a transcript body. The plugin exposes no scope filter, so consent is whole-source
+within the declared cursor, time and limit parameters; an undeclared `scope` is refused before the provider is called.
+The meetings, folders and series sources advertise the one `bus` signal the eight commits actually emit.
 
 The notes and folder-create actions are `local`. Folder rename and the four folder filing actions are `notify`: a shared
 folder shows the meeting, series or renamed folder to its members, so the preview resolves the folder name, owner and
-audience through `list_folders`, and non-local folder commits carry `effect: ask` at every access level. A folder
+audience through `list_folders`. Under `all` every non-denied commit runs without forcing a prompt; `ask-changes` asks
+before every mutating call, `read-only` denies them, and a user rule or manifest `effect: "deny"` always applies. A folder
 preview requires every fact the provider list states, with explicit booleans and no defaults; unavailable or malformed
 metadata refuses the plan instead of inventing a private target. Recipients need a stable provider id (or email);
 display-name-only entries are refused, long lists are disclosed in full or refused with `TOO_LARGE`, and no label or
@@ -52,8 +54,8 @@ requires the exact `rule_id` so its `starts_from` boundary is disclosed and boun
 reversible (whoever already read a meeting in a shared folder has read it), and removing from an external-company folder
 works without `confirm_external`. Series add and remove are `notify` plus `irreversible` with no undo because a later add cannot
 restore the previous rule or meetings. Notes previews carry the exact text, and folder previews disclose the resolved
-target and audience. Raw MCP write and delete tools carry `effect: ask`: the vendor's own tool asks every time and the
-action shows more before you decide (`read-only` still refuses them, and a commit asks at most once with its fresh inner call id). For an external-company folder,
+target and audience. Raw MCP mutation tools follow their class and the access rules, and the typed action shows more
+before you decide. For an external-company folder,
 `plan_folder_add_meeting` and `plan_folder_add_series` name the owner and require `confirm_external: true` before
 committing with `confirm_external: true`. The plugin cannot change a meeting's sharing
 setting, create a share link or invite a person: it returns only an existing provider `"share_link"`.
@@ -85,16 +87,18 @@ Every write is a preview and a commit. A preview is class `read`: it writes noth
 exact call the commit will make. A commit takes only the `planId` its preview answered, runs one vendor tool from the
 plan its preview kept, and is proved once: a second commit of the same `planId` answers what the first recorded rather
 than writing again. A host confirms either through an OpenCode permission ask or through a host-signed action grant
-verified by the contract's `grant` module, and a plan belongs to the account its preview was made for. Non-local folder
-commits carry method `effect: ask`, so they ask at every access level; the two sensitive contact reads
-(`get_participant_contacts`, `get_meeting_participants_enriched`) ask at every level too. For the eight action-backed
-raw MCP mutation tools, the vendor's own tool asks every time and the action shows more before the person decides;
-`read-only` still refuses them.
+verified by the contract's `grant` module, and a plan belongs to the account its preview was made for. Permissions are
+allow-by-default under `all`; `ask-changes` asks before every mutating method and pass-through tool, `read-only` denies
+them, and the person's own `ask` or `deny` rules and a manifest `effect: "deny"` always apply. The two contact-data
+reads (`get_participant_contacts`, `get_meeting_participants_enriched`) are ordinary reads under this policy; a user
+rule can ask or deny them. The eight action-backed raw MCP mutation tools follow their class and the access rules, and
+the typed action shows more before the person decides.
 
 `register` keeps each preview and its result in `opencode/plugin-data/wisprflow/execution.sqlite` in the person's data
 folder (`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that person's account. It holds the whole
 preview, with message text and names and whatever the question shortens, and no sign-in token or key. A plan can be
-committed for 15 minutes, including after a restart, and the commit asks as always; a preview's content is deleted when
+committed for 15 minutes, including after a restart, and the commit takes its confirmation under the permission policy
+or grant; a preview's content is deleted when
 its commit ends, or at the next preview or start after its 15 minutes if nobody commits it; its ids and times and the
 answer of a successful commit stay for at least seven days, and a commit with an unknown outcome stays on record without
 the content, so nothing is sent twice.
