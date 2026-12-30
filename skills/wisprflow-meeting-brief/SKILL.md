@@ -31,6 +31,6 @@ and do not put it in a status line. If a read is refused with `NEEDS_SIGN_IN`, `
 which alias needs attention and stop rather than guessing. The plugin cannot change a meeting's sharing setting or
 invite anyone; give the existing share link and leave sharing changes to the person in the Wispr Flow app. If the
 person asks to save the brief into a note or folder, prefer the typed preview-and-commit actions (permissions are
-allow-by-default under `all`, `ask-changes` asks before every mutating call, `read-only` refuses them, and a user rule or
-manifest `effect: "deny"` always applies), and never set `confirm_external` yourself for an external-company folder
-before the person confirms.
+allow-by-default under `options.access: "all"`, `ask-changes` asks before every mutating call, `read-only` refuses
+them, and a user rule or manifest `effect: "deny"` always applies), and never set `confirm_external` yourself for an
+external-company folder before the person confirms.

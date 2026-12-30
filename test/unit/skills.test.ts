@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, test } from "node:test"
@@ -50,6 +50,26 @@ test("the shipped skills keep the description budget, current names and sharing 
   assert.match(main.content, /do not set\s+`confirm_external` yourself/)
   assert.match(main.content, /irreversible/)
   assert.match(main.content, /do not retry automatically/i)
+})
+
+test("the shipped main skill names all six sources and all eight actions", () => {
+  const { capabilities } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+    readonly capabilities: {
+      readonly sources: readonly { readonly id: string }[]
+      readonly actions: readonly { readonly id: string }[]
+    }
+  }
+  const main = readSkills().find((skill) => skill.id === "wisprflow")
+  assert.ok(main !== undefined)
+  assert.equal(capabilities.sources.length, 6)
+  assert.equal(capabilities.actions.length, 8)
+  for (const source of capabilities.sources) {
+    assert.ok(main.content.includes(source.id), `skills/wisprflow/SKILL.md names the ${source.id} source`)
+  }
+  for (const action of capabilities.actions) {
+    assert.ok(main.content.includes(action.id), `skills/wisprflow/SKILL.md names the ${action.id} action`)
+  }
+  assert.match(main.content, /options\.access/)
 })
 
 test("parses folded and literal block descriptions from the front matter", () => {

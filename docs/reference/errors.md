@@ -33,7 +33,7 @@ complete list. This page says what to do about each one.
 | `INPUT_INVALID` | Fix the input against the method's schema; `capabilities.md` names the method. |
 | `SOURCE_UNKNOWN` | The plugin uses the source name `wisprflow` for meetings, folders, Scratchpad, series and calendar reads. Omit `source`, or pass that name. |
 | `SCHEMA_VIOLATION` | An answer did not keep the contract's shape, or a bundled skill file is malformed. The error names the file. |
-| `PERMISSION_DENIED` | The person's own rule, `read-only`, `ask-changes` or a declined ask refused the call. Change the rule or the `access` level. |
+| `PERMISSION_DENIED` | The person's own deny rule, `read-only` or a declined prompt under `ask-changes` refused the call. Change the rule or the `access` level. |
 | `HOST_UNTESTED` | The plugin still starts and reports untested status. Install OpenCode 2.6.7 to run the supported release. |
 | `OPTIONS_INVALID` | The options do not match their schema. See [Configuration](../configuration.md). |
 
@@ -45,7 +45,7 @@ The eight writes are each a preview and a commit, so these three codes arise aro
 |---|---|
 | `PLAN_INVALID` | The plan the commit was handed is not the one its preview answered, or its captured binding or target is stale or unknown: another method's, one with no request/binding/target capture, a credential or shared sign-in re-sign or method change, a folder name/owner/complete audience or canonical membership changed (including a recipient rename or same-count swap), a series scope or `starts_from` changed, a fabricated tenant or missing credential evidence, or another account. Preview the change again and commit the `planId` the new preview answers. A commit takes only that `planId`; the request and binding/target capture are read back from the plan, so a direct call cannot forge one. |
 | `PLAN_USED` | The `planId` was already committed, is being committed by another call right now, or failed after dispatch and left an uncertain outcome. A plan commits once and never retries automatically; check the provider state before previewing a new attempt for the person. |
-| `GRANT_INVALID` | The host-signed grant an app presented names another action, another account, another manifest, an input other than this `planId`, or it has expired or been spent. Ask the host to issue a fresh grant for this action and input, or use a permission ask in a session. A person's own OpenCode session is asked through its permission rule instead, and never reaches this code. |
+| `GRANT_INVALID` | The host-signed grant an app presented names another action, another account, another manifest, an input other than this `planId`, or it has expired or been spent. Ask the host to issue a fresh grant for this action and input, or use a permission prompt in a session. A person's own OpenCode session is governed through its permission rule instead, and never reaches this code. |
 
 A preview is class `read` and writes nothing, so it never earns a write code. Only the commit that runs the vendor tool
 does. A commit answer preserves the provider's applied `scope`, `incomplete` and `incomplete_reason`, added and removed

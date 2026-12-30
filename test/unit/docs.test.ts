@@ -18,6 +18,8 @@ const SECTIONS = [
   "Highlights",
   "30-second start",
   "Documentation",
+  "Capabilities",
+  "Errors",
   "Development",
   "Release",
   "Licence",
@@ -60,7 +62,7 @@ interface Job {
 
 /** The organisation's reusable workflows, and the refs this repository calls them at. */
 const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows"
-const CI_REF = "master"
+const CI_PIN = "b05dc2ef3d171ecce412b4bae157f82f879744ac"
 const RELEASE_PIN = "676c58ee37ae4d3661ffca68150f37bfe84adabc"
 
 function headings(markdown: string): string[] {
@@ -103,10 +105,11 @@ function relativeLinks(markdown: string): string[] {
     .filter((link) => link !== "" && !link.startsWith("#") && !/^[a-z]+:/i.test(link))
 }
 
-test("the README has the standard's sections, in order", () => {
+test("the README has the ten standard sections, in order", () => {
   const readme = read("README.md")
   assert.match(readme, /^# Wispr Flow$/m)
   const found = headings(readme).map((heading) => heading.toLowerCase())
+  assert.deepEqual(found, SECTIONS.map((section) => section.toLowerCase()))
   const positions = SECTIONS.map((section) =>
     found.findIndex((heading) => heading.startsWith(section.toLowerCase())),
   )
@@ -114,6 +117,10 @@ test("the README has the standard's sections, in order", () => {
   assert.deepEqual(missing, [])
   assert.deepEqual(positions, [...positions].sort((left, right) => left - right))
   assert.equal(found.includes("license"), false)
+  for (const section of ["capabilities", "errors"]) {
+    assert.ok(readme.includes(`<!-- generated:${section} -->`), `the README has the generated ${section} start marker`)
+    assert.ok(readme.includes(`<!-- /generated:${section} -->`), `the README has the generated ${section} end marker`)
+  }
 })
 
 test("the README states the contract, and the docs site says it in full", () => {
@@ -174,7 +181,7 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
 
   const plugin = workflow.jobs?.plugin
   assert.ok(plugin !== undefined, "the calling job is named plugin, never ci: a called workflow reports plugin / ci")
-  assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${CI_REF}`)
+  assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${CI_PIN}`)
   assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.6.7" })
   assert.equal(plugin["runs-on"], undefined, "a called workflow's runner comes from its with")
 
@@ -194,7 +201,7 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
 
   const repoCheck = workflow.jobs?.["repo-check"]
   assert.ok(repoCheck !== undefined, "the repository standard is a job of its own")
-  assert.equal(repoCheck.uses, `${REUSABLE}/reusable-repository-check.yml@${CI_REF}`)
+  assert.equal(repoCheck.uses, `${REUSABLE}/reusable-repository-check.yml@master`)
   assert.deepEqual(repoCheck.with, { runner: "boxd-public", kind: "plugin" })
 
   const ci = workflow.jobs?.ci

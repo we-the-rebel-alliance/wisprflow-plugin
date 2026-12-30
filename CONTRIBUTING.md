@@ -37,7 +37,8 @@ python3 -m venv .venv
 .venv/bin/mkdocs build --strict
 ```
 
-CI calls the organisation's reusable plugin workflow at `master`: `check` runs the same steps, `docs` builds this
+CI calls the organisation's reusable plugin workflow at the reviewed commit
+`b05dc2ef3d171ecce412b4bae157f82f879744ac`: `check` runs the same steps, `docs` builds this
 site, `actionlint` lints every workflow and `install` installs the pushed commit in OpenCode 2.6.7. A `pack` job runs
 `npm run test:pack`, a `docs` job proves the built site carries its own OpenMono and Inter faces, a `brand` job runs
 the brand guard, and a `repo-check` job runs the organisation's repository standard. The top-level `ci` job, the
@@ -78,8 +79,8 @@ npx plugin-kit record --account personal
 
 ## Releases
 
-Releases are tags, not npm packages. A beta release is prepared in one pull request,
-`chore(release): prepare 0.0.N-beta`: the version in `package.json` and `package-lock.json`, the `CHANGELOG.md`
+Releases are tags, not npm packages. A release is prepared in one pull request,
+`chore(release): prepare 0.0.N`: the version in `package.json` and `package-lock.json`, the `CHANGELOG.md`
 section, and `npx plugin-kit docs` if the manifest changed. An annotated tag `v<version>` on a green commit of `master`
 starts `release.yml`, which checks the tag,
 builds, and creates the GitHub release with the packed tarball, the conformance report and `SHA256SUMS`.
