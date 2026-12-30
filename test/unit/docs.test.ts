@@ -310,7 +310,8 @@ test("the contract pin every page names is the tag and commit the manifest and l
 test("every install line pins the release the package names", () => {
   const { version } = JSON.parse(read("package.json")) as { readonly version: string }
   const tag = `v${version}`
-  assert.equal(headings(read("CHANGELOG.md"))[0]?.split(" ")[0], version, "the CHANGELOG's newest section is not the package's version")
+  const newest = headings(read("CHANGELOG.md"))[0] ?? ""
+  assert.equal(newest.split(" ")[0]?.replace(/^\[|\]$/g, ""), version, "the CHANGELOG's newest section is not the package's version")
   const pins = ["README.md", ...markdownPages("docs")].flatMap((file) =>
     [...read(file).matchAll(/wisprflow-plugin#(beta-v\d+\.\d+\.\d+|v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((match) => ({ file, pin: match[1] ?? "" })),
   )

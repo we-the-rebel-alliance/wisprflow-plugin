@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.16] - 2026-12-30
+
+- **Contract:** updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.3` (commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`) and rebuilds `dist/index.js`.
+- **Permissions:** adopts allow-by-default permissions under `options.access: "all"`; `ask-changes` asks before every mutating call, `read-only` denies them, and explicit user OpenCode rules, operator policies and manifest `effect: "deny"` always apply. Removes the stale `effect: "ask"` declarations from the manifest.
+- **Sources audit:** adds three list snapshot sources from the declared Wispr Flow MCP read tools: `wisprflow.folders` (`folders_list` over `list_folders`), `wisprflow.scratchpad` (`scratchpad_list` over `search_scratchpad_notes`) and `wisprflow.series` (`series_list` over `list_series_rules`), with handlers, provider readers, secret screening, 64 KB bounds, fixture entries and tests.
+- **Actions audit:** all eight mutating MCP tools (`add_to_meeting_notes`, `edit_meeting_notes`, `create_folder`, `rename_folder`, `add_meeting_to_folder`, `remove_meeting_from_folder`, `add_series_to_folder`, `stop_adding_series_to_folder`) already have preview-then-commit actions; the declared server exposes no Scratchpad write or folder delete tool, so no new action is invented.
+- **Docs and skills:** updates the access, capabilities, security, configuration, contract, architecture, testing and troubleshooting pages and both skills for the six sources and allow-by-default permissions.
+
 ## 0.0.15 (2026-12-28)
 
 - **Contract:** updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.1` (commit `ac7885054679c116c4df5633dfd6a258063fd324`) and rebuilds `dist/index.js`.

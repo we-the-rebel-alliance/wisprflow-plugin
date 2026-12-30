@@ -31,6 +31,7 @@ import { commitFolderRenameHandler, planFolderRenameHandler } from "./folder-ren
 import { commitNotesAppendHandler, planNotesAppendHandler } from "./notes-append.ts"
 import { commitNotesEditHandler, planNotesEditHandler } from "./notes-edit.ts"
 import { probeHandler } from "./probe.ts"
+import { foldersListHandler, scratchpadListHandler, seriesListHandler } from "./snapshots.ts"
 import { statusHandler } from "./status.ts"
 import type { Provider } from "../provider/client.ts"
 
@@ -73,6 +74,9 @@ export function handlersFor(runtime: HandlerRuntime): HandlerTable {
     probe: probeHandler(runtime),
     events_list: eventsListHandler(runtime),
     calendar_agenda: calendarAgendaHandler(runtime),
+    folders_list: foldersListHandler(runtime),
+    scratchpad_list: scratchpadListHandler(runtime),
+    series_list: seriesListHandler(runtime),
     plan_notes_append: planNotesAppendHandler(runtime),
     commit_notes_append: commitNotesAppendHandler(runtime),
     plan_notes_edit: planNotesEditHandler(runtime),

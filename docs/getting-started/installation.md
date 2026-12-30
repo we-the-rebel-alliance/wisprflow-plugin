@@ -9,18 +9,18 @@
 ## Install
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15
+opencode plugin add github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16
 ```
 
 Or add the package to `opencode.json(c)`:
 
 ```json
 {
-  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15" }]
+  "plugins": [{ "package": "github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16" }]
 }
 ```
 
-Install from the reviewed beta tag when it is published. There is no `master` install: the tag carries the committed
+Install from the reviewed release tag when it is published. There is no `master` install: the tag carries the committed
 `dist/index.js` and the contract it was built with.
 
 ## Sign in

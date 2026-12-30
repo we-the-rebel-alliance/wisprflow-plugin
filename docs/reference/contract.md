@@ -10,14 +10,16 @@ asks every repository to state the same five lines; this page is the full versio
 People and teams whose meetings Wispr Flow's Notetaker records, and the apps and automations that read those
 meetings. It reads Notetaker meetings oldest first, with a cursor bound to the account, so a restart continues where it
 stopped and another account's cursor is refused. It passes Wispr Flow's 26 MCP tools through for transcripts,
-summaries, Scratchpad notes, folders, calendar events and contact details, and reports every alias as `ready`,
-`needs_sign_in` or `error`.
+summaries, Scratchpad notes, folders, calendar events and contact details, reads snapshots for the next day's calendar,
+folders, recent Scratchpad notes and folder series rules, and reports every alias as `ready`, `needs_sign_in` or
+`error`.
 
 Each alias is its own MCP server, OAuth session, permission rule and cursor, so two or more Wispr Flow accounts never
-share one. The plugin stores no credential and no meeting. It reads three sources and writes through eight
+share one. The plugin stores no credential and no meeting. It reads six sources and writes through eight
 preview-then-commit actions: a plan previews one change, discloses the exact text, folder target and audience, and
-writes nothing; the commit runs one vendor tool from the plan it kept, once. Raw MCP write and delete tools are
-explicitly refused because a pass-through write has no preview or single-use plan.
+writes nothing; the commit runs one vendor tool from the plan it kept, once. Permissions are allow-by-default under
+`all`; `ask-changes` asks before every mutating call, `read-only` denies them, and a user rule or manifest
+`effect: "deny"` always applies. Every raw MCP tool follows its class and the access rules.
 
 ## Not for
 
@@ -29,11 +31,11 @@ transport, permission prompts and limits. Each other provider's plugin holds its
 or MCP server.
 
 It is not a Wispr Flow client library, CLI or MCP server for other software to import or call. This repository is one
-OpenCode plugin for Wispr Flow: three sources to read and eight preview-then-commit actions to write.
+OpenCode plugin for Wispr Flow: six sources to read and eight preview-then-commit actions to write.
 
 ## Publishes
 
-`v0.0.15` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.16` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `release.yml`, which checks that the tag names the package version, packs the release files, writes `SHA256SUMS` with
 each file's bare name, verifies it with `sha256sum -c SHA256SUMS`, and creates the GitHub Release. The Release carries
 three files:
@@ -44,17 +46,17 @@ three files:
 | `conformance.json` | the plugin-kit conformance report, on plugin-contract v0 |
 | `SHA256SUMS` | the SHA-256 digest of the tarball and the report |
 
-A consumer pins the release tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.15`, and
+A consumer pins the release tag, `github:we-the-rebel-alliance/wisprflow-plugin#v0.0.16`, and
 installs it with `opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at
 `capabilities.version` 2 on plugin-contract v0, under the RPC id `wisprflow` and the tool namespace `wisprflow`, with
-three sources (`wisprflow.meetings`, `wisprflow.meetings.list` and `wisprflow.calendar`), eight preview-then-commit
-actions and one bus event, `changed`. Nothing is published to npm; the docs site is published separately to GitHub Pages from `master`, not as a release artefact.
+six sources (`wisprflow.meetings`, `wisprflow.meetings.list`, `wisprflow.calendar`, `wisprflow.folders`,
+`wisprflow.scratchpad` and `wisprflow.series`), eight preview-then-commit actions and one bus event, `changed`. Nothing is published to npm; the docs site is published separately to GitHub Pages from `master`, not as a release artefact.
 
 ## Consumes
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.8.1 | commit `ac7885054679c116c4df5633dfd6a258063fd324` in `package.json` and `package-lock.json` |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.8.3 | commit `cccf84a31421717b335bde9f7d06bf86e5a863ec` in `package.json` and `package-lock.json` |
 | OpenCode's plugin API and SDK 2.6.7 | the version and `sha512` integrity in `package-lock.json`; the exact supported host is `2.6.7`, with `tested` empty pending stock binary verification |
 | Wispr Flow's MCP server | `https://api.wisprflow.ai/connect/mcp`, the vendor's live server, which carries no version pin |
 

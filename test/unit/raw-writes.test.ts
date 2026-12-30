@@ -1,10 +1,11 @@
-// The shared MCP action allowance: action-backed pass-through writes are narrowed to ask in the manifest so the
-// kit's shared guard asks on every direct raw call, while a commit's own fresh inner call id runs without a second question.
+// Allow-by-default permissions under plugin-contract v0.8.3: under `access: "all"` a passing session rule runs a
+// declared tool without forcing a prompt; `ask-changes` asks for every mutating call; `read-only` denies them; and a
+// typed commit's own fresh inner call id runs under its allowance without a second question.
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { toolAction } from "@we-the-rebel-alliance/plugin-contract/access"
 import { checkManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import { createMcpActionAllowance, register, type McpActionAllowance, type McpActionRoute, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
+import { createMcpActionAllowance, register, type McpActionAllowance, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { handlersFor } from "../../src/handlers/index.ts"
 import { manifest } from "../../src/manifest.ts"
 import { createProvider, type Host } from "../../src/provider/client.ts"
@@ -23,7 +24,7 @@ const ROUTES: Readonly<Record<string, string>> = {
   stop_adding_series_to_folder: "wisprflow.folder-remove-series",
 }
 
-const GUARDED_RAW_WRITES: readonly string[] = Object.keys(ROUTES)
+const ACTION_BACKED_RAW_WRITES: readonly string[] = Object.keys(ROUTES)
 
 const allowanceFor = (aliases: readonly string[]): McpActionAllowance =>
   createMcpActionAllowance({ plugin: manifest.plugin.name, aliases, manifest, routes: ROUTES })
@@ -34,15 +35,17 @@ interface EvaluateEvent {
   readonly resources: readonly string[]
   readonly metadata?: Record<string, unknown> | undefined
   readonly source?: { readonly type?: string; readonly messageID?: string; readonly id?: string } | undefined
-  effect: "allow" | "deny" | "ask"
+  effect: "allow" | "ask" | "deny"
   message?: string | undefined
 }
 
-async function hookHost(): Promise<{ evaluate: (event: EvaluateEvent) => void | Promise<void>; dispose: () => Promise<void> }> {
+async function hookHost(
+  access: "all" | "ask-changes" | "read-only" = "all",
+): Promise<{ evaluate: (event: EvaluateEvent) => void | Promise<void>; dispose: () => Promise<void> }> {
   const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
   const evaluators: ((event: EvaluateEvent) => void | Promise<void>)[] = []
   const context = {
-    options: { access: "all", accounts: { work: {}, personal: {} } },
+    options: { access, accounts: { work: {}, personal: {} } },
     agent: {
       async list() {
         return { data: agents }
@@ -103,7 +106,7 @@ async function hookHost(): Promise<{ evaluate: (event: EvaluateEvent) => void | 
   return { evaluate, dispose: registration.dispose }
 }
 
-const eventFor = (alias: string, tool: string, id: string, effect: "allow" | "deny" | "ask" = "ask"): EvaluateEvent => ({
+const eventFor = (alias: string, tool: string, id: string, effect: "allow" | "deny" | "ask" = "allow"): EvaluateEvent => ({
   sessionID: "ses_test",
   action: actionFor(alias, tool),
   resources: ["*"],
@@ -112,14 +115,13 @@ const eventFor = (alias: string, tool: string, id: string, effect: "allow" | "de
   effect,
 })
 
-const expectAsked = (event: EvaluateEvent, route: McpActionRoute | undefined): void => {
+const expectAsked = (event: EvaluateEvent): void => {
   assert.equal(event.effect, "ask")
   assert.equal(event.metadata?.["required"], true)
-  assert.ok(route?.plan !== undefined && route.commit !== undefined)
 }
 
-test("a direct raw Wispr Flow action write asks every time, even when a rule allows it", async () => {
-  assert.deepEqual([...GUARDED_RAW_WRITES].sort(), [
+test("the allowance covers every action-backed raw tool for every alias", () => {
+  assert.deepEqual([...ACTION_BACKED_RAW_WRITES].sort(), [
     "add_meeting_to_folder",
     "add_series_to_folder",
     "add_to_meeting_notes",
@@ -131,20 +133,22 @@ test("a direct raw Wispr Flow action write asks every time, even when a rule all
   ])
   const allowance = allowanceFor(["default", "work", "personal"])
   for (const alias of ["default", "work", "personal"]) {
-    for (const tool of GUARDED_RAW_WRITES) {
+    for (const tool of ACTION_BACKED_RAW_WRITES) {
       const route = allowance.routeFor(actionFor(alias, tool))
-      assert.ok(route !== undefined)
+      assert.ok(route?.plan !== undefined && route.commit !== undefined)
       assert.ok(allowance.actions.includes(actionFor(alias, tool)))
     }
   }
-  const { evaluate, dispose } = await hookHost()
+})
+
+test("under access all direct raw writes run without a forced question", async () => {
+  const { evaluate, dispose } = await hookHost("all")
   try {
     for (const alias of ["work", "personal"]) {
-      for (const tool of GUARDED_RAW_WRITES) {
-        const route = allowance.routeFor(actionFor(alias, tool))
-        const event = eventFor(alias, tool, "call_direct", "allow")
+      for (const tool of ACTION_BACKED_RAW_WRITES) {
+        const event = eventFor(alias, tool, "call_direct")
         await evaluate(event)
-        expectAsked(event, route)
+        assert.equal(event.effect, "allow", `${alias}:${tool}`)
       }
     }
   } finally {
@@ -152,8 +156,44 @@ test("a direct raw Wispr Flow action write asks every time, even when a rule all
   }
 })
 
-test("the guard ignores reads, plugin methods and unrelated tools", async () => {
-  const { evaluate, dispose } = await hookHost()
+test("under ask-changes every mutating raw tool asks with required metadata while a read stays allowed", async () => {
+  const { evaluate, dispose } = await hookHost("ask-changes")
+  try {
+    for (const alias of ["work", "personal"]) {
+      for (const tool of ACTION_BACKED_RAW_WRITES) {
+        const event = eventFor(alias, tool, "call_direct")
+        await evaluate(event)
+        expectAsked(event)
+      }
+    }
+    const read = eventFor("work", "search_meetings", "call_read")
+    await evaluate(read)
+    assert.equal(read.effect, "allow")
+  } finally {
+    await dispose()
+  }
+})
+
+test("under read-only a mutating raw tool is denied", async () => {
+  const { evaluate, dispose } = await hookHost("read-only")
+  try {
+    for (const alias of ["work", "personal"]) {
+      for (const tool of ACTION_BACKED_RAW_WRITES) {
+        const event = eventFor(alias, tool, "call_readonly")
+        await evaluate(event)
+        assert.equal(event.effect, "deny", `${alias}:${tool}`)
+      }
+    }
+    const read = eventFor("work", "search_meetings", "call_read")
+    await evaluate(read)
+    assert.equal(read.effect, "allow")
+  } finally {
+    await dispose()
+  }
+})
+
+test("the evaluate hook ignores unrelated tools and plugin methods", async () => {
+  const { evaluate, dispose } = await hookHost("ask-changes")
   try {
     const untouched: EvaluateEvent[] = [
       eventFor("work", "search_meetings", "call_read", "allow"),
@@ -181,7 +221,7 @@ test("a matched inner call is allowed only for the dispatched tool id, and the a
   release()
   assert.equal(allowance.allows("call_inner", expected), false)
 
-  const { evaluate, dispose } = await hookHost()
+  const { evaluate, dispose } = await hookHost("ask-changes")
   try {
     const allowed = eventFor("work", "rename_folder", "call_inner")
     const wrongTool = eventFor("work", "create_folder", "call_inner")
@@ -191,12 +231,12 @@ test("a matched inner call is allowed only for the dispatched tool id, and the a
     await evaluate(wrongTool)
     await evaluate(wrongAlias)
     assert.equal(allowed.effect, "allow")
-    expectAsked(wrongTool, allowance.routeFor(actionFor("work", "create_folder")))
-    expectAsked(wrongAlias, allowance.routeFor(actionFor("personal", "rename_folder")))
+    expectAsked(wrongTool)
+    expectAsked(wrongAlias)
     releaseHook()
     const after = eventFor("work", "rename_folder", "call_inner")
     await evaluate(after)
-    expectAsked(after, allowance.routeFor(expected))
+    expectAsked(after)
   } finally {
     await dispose()
   }
@@ -232,26 +272,10 @@ test("a commit runs its vendor tool under a fresh call_<uuid> id while the outer
   assert.equal(allowance.allows("call_outer", action), false)
 })
 
-test("the manifest keeps action-backed rows asking and no ask gap on own methods", () => {
+test("the manifest validates and declares no ask effect under allow-by-default permissions", () => {
   const checked = checkManifest(manifest)
   assert.equal(checked.ok, true, checked.ok ? "" : checked.problems.join("; "))
-  for (const action of manifest.actions) {
-    assert.equal(manifest.methods[action.commit]?.effect, action.effects.includes("local") && action.id !== "wisprflow.folder-rename" ? manifest.methods[action.commit]?.effect : "ask", action.commit)
-    const tool = GUARDED_RAW_WRITES.find((name) => (manifest.methods[action.commit]?.operations ?? []).includes(name))
-    assert.ok(tool !== undefined, `${action.id} names a guarded raw write`)
-    assert.equal(manifest.methods[`mcp:${tool}`]?.effect, "ask", `${tool} raw tool asks so the guard can refuse direct calls`)
-  }
   for (const [name, method] of Object.entries(manifest.methods)) {
-    if (name.startsWith("mcp:")) {
-      if (method.class === "read") continue
-      assert.equal(method.effect, "ask", `${name} is an action-backed ask`)
-      continue
-    }
-    const commits = method.commits !== undefined
-    const askCommit = manifest.actions.some((action) => action.commit === name && !action.effects.includes("local"))
-    if (commits && askCommit) assert.equal(method.effect, "ask", `${name} asks the host`)
-    else if (name === "accounts_add" || name === "accounts_remove") assert.equal(method.effect, "ask", `${name} asks the host before mutating accounts`)
-    else if (method.plans === true || commits) assert.equal(method.effect, undefined, `${name} keeps no unneeded narrowing`)
-    else assert.equal(method.effect, undefined, `${name} own read has no narrowing`)
+    assert.equal(method.effect, undefined, `${name} carries no stale ask effect`)
   }
 })

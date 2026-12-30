@@ -83,9 +83,10 @@ display-only) and refuse stale, wrong-account, recipient-rename, same-count memb
 re-sign drift commits (including create/notes, during awaited reads and after host tool resolution before dispatch)
 before any write, require `rule_id` for `"remove_added"`, keep provider scope/incomplete/count fields, send
 `confirm_external` for an external-company folder only after a confirmed preview, and do not retry an ambiguous failure.
-`test/unit/manifest.test.ts` proves
-the `ask` effects, the `effect: ask` on raw MCP mutations, corrected share/delete classes, series irreversibility
-and the description and namespace budgets. `test/pack/skills.test.ts` packs the tarball offline and proves both
+`test/unit/manifest.test.ts` proves the allow-by-default rules at every access level, corrected share and delete
+classes, series irreversibility, the six sources and the description and namespace budgets; `test/unit/snapshots.test.ts`
+proves the folder, Scratchpad and series list snapshots, their secret screening, malformed-answer refusals and input
+bounds. `test/pack/skills.test.ts` packs the tarball offline and proves both
 skills are in it and parse;
 the host pack test also reads the registered skills.
 

@@ -5,8 +5,8 @@ import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register
 import { manifest as installed, packageName, version } from "../../src/manifest.ts"
 import { handlersFor, type HandlerRuntime } from "../../src/handlers/index.ts"
 import { createProvider, type ConnectionInfo, type Host, type ServerInfo, type ServerStatus, type ToolInfo } from "../../src/provider/client.ts"
-import { MEETINGS, NOW, PERSONAL, UPCOMING } from "./fake.ts"
-import { wisprflow, type Meeting, type UpcomingEvent } from "./fake.ts"
+import { MEETINGS, NOW, PERSONAL, PERSONAL_SCRATCHPAD, SCRATCHPAD, UPCOMING } from "./fake.ts"
+import { wisprflow, type Meeting, type ScratchpadNote, type UpcomingEvent } from "./fake.ts"
 
 /** The options the fixture and the T1 host use: two aliases. */
 export const OPTIONS = { accounts: { work: {}, personal: {} } } as const
@@ -62,6 +62,8 @@ interface HostOptions {
   readonly writeFailAfter?: Readonly<Record<string, string>>
   /** Synthetic folders per alias, replacing the default fixture. */
   readonly folders?: Readonly<Record<string, readonly SyntheticFolder[]>>
+  /** Synthetic Scratchpad notes per alias, replacing the default fixture. */
+  readonly scratchpad?: Readonly<Record<string, readonly ScratchpadNote[]>>
   /** A hook run after an awaited folder or rule read completes, for re-sign drift regressions. */
   readonly afterRead?: (tool: string, alias: string) => void
 }
@@ -93,7 +95,7 @@ interface FakeHost {
 }
 
 /** The read-only vendor tools the fake host answers for this plugin. */
-const READS = ["search_meetings", "list_upcoming_meetings", "list_folders", "list_series_rules", "get_meeting_attachments"] as const
+const READS = ["search_meetings", "list_upcoming_meetings", "list_folders", "list_series_rules", "get_meeting_attachments", "search_scratchpad_notes"] as const
 
 /** The write tools, which answer a stateful object and record what they were called with. */
 const WRITES = [
@@ -356,6 +358,10 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
             if (tool === "get_meeting_attachments") {
               return { output: { attachments: [], has_more: false } }
             }
+            if (tool === "search_scratchpad_notes") {
+              const notes = options.scratchpad?.[alias] ?? (alias === "personal" ? PERSONAL_SCRATCHPAD : SCRATCHPAD)
+              return { output: { notes: [...notes], count: notes.length, has_more: false } }
+            }
             const external = (tool === "add_meeting_to_folder" || tool === "add_series_to_folder") && folderOf(alias, value["folder_id"])?.owner_outside_company === true
             if (external && value["confirm_external"] !== true) throw new Error("external folder requires explicit confirmation")
             const failure = options.writeFail?.[alias]
@@ -427,7 +433,7 @@ export function callFor(account: string, unguardedAgents: () => Promise<Unguarde
 /** Run one handler with an account and the input `register` would pass. */
 export async function run(
   runtime: HandlerRuntime,
-  method: "status" | "accounts_list" | "probe" | "events_list" | "calendar_agenda",
+  method: "status" | "accounts_list" | "probe" | "events_list" | "calendar_agenda" | "folders_list" | "scratchpad_list" | "series_list",
   input: Readonly<Record<string, unknown>>,
   account = "work",
   unguardedAgents?: () => Promise<UnguardedAgentsResult>,

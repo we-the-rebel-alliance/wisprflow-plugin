@@ -13,6 +13,7 @@ import { probeResult, SourceError, type EventsListResult, type EventsOwner, type
 import { listEvents, meetingsList, resultData, SOURCE, type MeetingsList, type Search } from "./meetings.ts"
 import type { McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
 import { upcomingMeetings, type AgendaSnapshot } from "./calendar.ts"
+import { foldersSnapshot, scratchpadSnapshot, seriesSnapshot, type ListSnapshot } from "./lists.ts"
 
 /** Wispr Flow's MCP server, exactly this string: with a trailing slash its sign-in does not start. */
 export const MCP_URL = "https://api.wisprflow.ai/connect/mcp"
@@ -116,6 +117,12 @@ export interface Provider {
   list(input: { readonly account: string; readonly input: Record<string, unknown>; readonly now: number; readonly call: CallContext }): Promise<MeetingsList>
   /** One account's upcoming meetings as the registry's `agenda` snapshot. */
   calendar(input: { readonly account: string; readonly now: number; readonly call: CallContext }): Promise<AgendaSnapshot>
+  /** One account's folders as the registry's `list` snapshot. */
+  folders(input: { readonly account: string; readonly now: number; readonly call: CallContext }): Promise<ListSnapshot>
+  /** One account's Scratchpad notes as the registry's `list` snapshot. */
+  scratchpad(input: { readonly account: string; readonly now: number; readonly call: CallContext }): Promise<ListSnapshot>
+  /** One account's folder series rules as the registry's `list` snapshot. */
+  series(input: { readonly account: string; readonly now: number; readonly call: CallContext }): Promise<ListSnapshot>
   /**
    * Run one of Wispr Flow's own tools for an account, as the calling session's agent. A write passes `verify`, which
    * runs after the host resolves the server and tool and before dispatch.
@@ -352,6 +359,18 @@ export function createProvider(options: { readonly plugin: string; readonly pack
 
     async calendar({ account, now, call }) {
       return upcomingMeetings(toolFor(options.host, nameOf(account), call, "list_upcoming_meetings", undefined, options.mcpAllowance), account, now)
+    },
+
+    async folders({ account, now, call }) {
+      return foldersSnapshot(toolFor(options.host, nameOf(account), call, "list_folders", undefined, options.mcpAllowance), account, now)
+    },
+
+    async scratchpad({ account, now, call }) {
+      return scratchpadSnapshot(toolFor(options.host, nameOf(account), call, "search_scratchpad_notes", undefined, options.mcpAllowance), account, now)
+    },
+
+    async series({ account, now, call }) {
+      return seriesSnapshot(toolFor(options.host, nameOf(account), call, "list_series_rules", undefined, options.mcpAllowance), account, now)
     },
 
     async call({ account, tool, request, call: context, verify }) {

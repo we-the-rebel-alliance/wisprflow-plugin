@@ -12,7 +12,8 @@
 | Provider client | `src/provider/client.ts` | the one vendor URL, the alias's server and tool, the sign-in, the error mapping |
 | Meetings | `src/provider/meetings.ts` | the page, the cursor, the windows, the cap handling and the list snapshot |
 | Calendar | `src/provider/calendar.ts` | the agenda snapshot, its time and size bounds and secret screening |
-| Folders | `src/provider/folders.ts` | the strict folder and series-rule metadata a preview discloses |
+| Lists | `src/provider/lists.ts` | the folder, Scratchpad-note and series-rule list snapshots, their bounds and secret screening |
+| Folders | `src/provider/folders.ts` | the strict folder and series-rule metadata a preview and the list snapshots read |
 | Write facts | `src/provider/changes.ts` | the bounded provider facts a commit answer preserves |
 
 The entry is deliberately thin. `register` from the contract wires doors 1 to 3: one agent tool per method in the
@@ -64,6 +65,10 @@ calling a write tool. `"remove_added"` requires the exact `rule_id` so its `star
 `src/provider/changes.ts` preserves the provider's applied scope, counts, `incomplete_reason` and other partial-outcome
 facts without copying note or meeting text.
 
+`src/provider/lists.ts` turns `list_folders`, `search_scratchpad_notes` and `list_series_rules` answers into the
+contract's `list` snapshot output: up to 50 items, bounded ids and one-line text, secret entries left out and the
+answer kept inside 64 KB.
+
 `src/provider/meetings.ts` turns `search_meetings` answers into contract events and builds every answer with the
 contract's own modules:
 
@@ -101,10 +106,10 @@ does not reimplement the shared contract authority:
   scope authorisation, privacy decisions and shared consumers remain the shared contract and host boundary;
   the synthetic tests here do not claim to qualify those consumers.
 - **Execution, journal and confirmation.** Each preview is class `read`, writes nothing and only reads folder
-  metadata for disclosure; each commit takes only `{ planId }` and runs one vendor tool from the plan. Non-local folder
-  commits carry method `effect: ask`; raw MCP write and delete methods carry `effect: ask`, so the vendor's own tool asks
-  every time and the action shows more before the person decides (`read-only` still refuses them, and a commit asks at most once
-  with its fresh inner call id). Durable plan journals, single-use host-signed grants,
+  metadata for disclosure; each commit takes only `{ planId }` and runs one vendor tool from the plan. Permissions are
+  allow-by-default under `all`; `ask-changes` asks before every mutating call, `read-only` denies them, and a user rule
+  or manifest `effect: "deny"` always applies. Every `mcp:` row follows its class and the access rules, and no method
+  carries a stale `effect: "ask"`. Durable plan journals, single-use host-signed grants,
   confirmation, status lookup and crash or uncertain recovery belong to the contract's `register` and the executing host. The plugin keeps no
   retry loop, background replay or alternate alias path; a failed write says its outcome may be uncertain and keeps its
   plan spent, while `register` replays a completed plan idempotently. The plugin sends the provider's

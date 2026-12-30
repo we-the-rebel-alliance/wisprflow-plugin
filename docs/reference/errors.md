@@ -31,9 +31,9 @@ complete list. This page says what to do about each one.
 | Code | What to do |
 |---|---|
 | `INPUT_INVALID` | Fix the input against the method's schema; `capabilities.md` names the method. |
-| `SOURCE_UNKNOWN` | The plugin declares one source name, `wisprflow`, for meetings and calendar reads. Omit `source`, or pass that name. |
+| `SOURCE_UNKNOWN` | The plugin uses the source name `wisprflow` for meetings, folders, Scratchpad, series and calendar reads. Omit `source`, or pass that name. |
 | `SCHEMA_VIOLATION` | An answer did not keep the contract's shape, or a bundled skill file is malformed. The error names the file. |
-| `PERMISSION_DENIED` | The person's own rule refused the call. Change the rule or the `access` level. |
+| `PERMISSION_DENIED` | The person's own rule, `read-only`, `ask-changes` or a declined ask refused the call. Change the rule or the `access` level. |
 | `HOST_UNTESTED` | The plugin still starts and reports untested status. Install OpenCode 2.6.7 to run the supported release. |
 | `OPTIONS_INVALID` | The options do not match their schema. See [Configuration](../configuration.md). |
 

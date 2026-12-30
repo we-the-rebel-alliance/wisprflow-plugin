@@ -1,4 +1,4 @@
-// The manifest and the handler table: names, every method and its class, the three sources, the eight actions and the
+// The manifest and the handler table: names, every method and its class, the six sources, the eight actions and the
 // bus event, and no handler for a pass-through MCP tool.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -21,7 +21,7 @@ const LIVE = JSON.parse(readFileSync(new URL("../fixtures/live-tools.json", impo
 const MCP_TOOLS = LIVE.tools.map((tool) => tool.name)
 
 /** The plugin's own methods, which have a handler and are not the vendor's tools. */
-const OWN = ["accounts_add", "accounts_list", "accounts_remove", "calendar_agenda", "events_list", "probe", "status"]
+const OWN = ["accounts_add", "accounts_list", "accounts_remove", "calendar_agenda", "events_list", "folders_list", "probe", "scratchpad_list", "series_list", "status"]
 
 /** The eight preview and commit pairs, by the write each commits. */
 const PAIRS: readonly (readonly [string, string, string])[] = [
@@ -41,7 +41,7 @@ const COMMIT_METHODS = PAIRS.map(([, commit]) => commit)
 test("the package and the manifest share one name", () => {
   assert.equal(manifest.plugin.name, "wisprflow")
   assert.equal(packageName, "@we-the-rebel-alliance/wisprflow-plugin")
-  assert.equal(version, "0.0.15")
+  assert.equal(version, "0.0.16")
   assert.equal(manifest.version, 2)
   assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
   assert.equal(checkManifest(manifest).ok, true)
@@ -61,9 +61,9 @@ test("the live capture holds all 26 tools, and every declared pass-through tool 
   assert.deepEqual(declared, [...MCP_TOOLS].sort(), "every pass-through tool the manifest declares is one the server lists")
 })
 
-test("the methods table classifies all 49 callables, including every pass-through tool", () => {
+test("the methods table classifies all 52 callables, including every pass-through tool", () => {
   const names = Object.keys(manifest.methods)
-  assert.equal(names.length, 49)
+  assert.equal(names.length, 52)
   assert.deepEqual(
     names.filter((name) => !name.startsWith("mcp:") && !PLAN_METHODS.includes(name) && !COMMIT_METHODS.includes(name)).sort(),
     [...OWN].sort(),
@@ -104,43 +104,35 @@ test("the methods table classifies all 49 callables, including every pass-throug
   for (const [name, cls] of Object.entries(COMMIT_CLASSES)) assert.equal(manifest.methods[name]?.class, cls, `${name} is class ${cls}`)
 
   for (const [name, method] of Object.entries(manifest.methods)) {
-    if (name === "events_list" || name === "probe" || name === "calendar_agenda" || PLAN_METHODS.includes(name)) assert.equal(method.accounts, "optional", name)
+    if (name === "events_list" || name === "probe" || name === "calendar_agenda" || name === "folders_list" || name === "scratchpad_list" || name === "series_list" || PLAN_METHODS.includes(name)) assert.equal(method.accounts, "optional", name)
     else assert.ok(method.accounts === undefined || method.accounts === "none", name)
     if (name.startsWith("mcp:")) assert.equal(method.class, WRITES[name] ?? "read", `${name}'s class is stated`)
     else if (name === "accounts_add" || name === "accounts_remove") assert.equal(method.class, "admin", name)
     else if (!COMMIT_METHODS.includes(name)) assert.equal(method.class, "read", name)
   }
 
-  const asking = Object.entries(manifest.methods)
-    .filter(([, method]) => method.effect === "ask")
-    .map(([name]) => name)
-    .sort()
-  assert.deepEqual(asking, [
-    "accounts_add",
-    "accounts_remove",
-    "commit_folder_add_meeting",
-    "commit_folder_add_series",
-    "commit_folder_remove_meeting",
-    "commit_folder_remove_series",
-    "commit_folder_rename",
-    "mcp:add_meeting_to_folder",
-    "mcp:add_series_to_folder",
-    "mcp:add_to_meeting_notes",
-    "mcp:create_folder",
-    "mcp:edit_meeting_notes",
-    "mcp:get_meeting_participants_enriched",
-    "mcp:get_participant_contacts",
-    "mcp:remove_meeting_from_folder",
-    "mcp:rename_folder",
-    "mcp:stop_adding_series_to_folder",
-  ])
-  const denied = Object.entries(manifest.methods)
-    .filter(([, method]) => method.effect === "deny")
-    .map(([name]) => name)
-    .sort()
-  assert.deepEqual(denied, [])
+  assert.deepEqual(
+    Object.entries(manifest.methods)
+      .filter(([, method]) => method.effect === "ask")
+      .map(([name]) => name),
+    [],
+    "allow-by-default permissions leave no stale effect ask",
+  )
+  assert.deepEqual(
+    Object.entries(manifest.methods)
+      .filter(([, method]) => method.effect === "deny")
+      .map(([name]) => name),
+    [],
+  )
   assert.equal(manifest.methods.events_list?.operations?.[0], "search_meetings")
   assert.equal(manifest.methods.calendar_agenda?.operations?.[0], "list_upcoming_meetings")
+  for (const [method, operations] of [
+    ["folders_list", ["list_folders"]],
+    ["scratchpad_list", ["search_scratchpad_notes"]],
+    ["series_list", ["list_series_rules"]],
+  ] as const) {
+    assert.deepEqual(manifest.methods[method]?.operations, operations, `${method} declares the read operation it runs`)
+  }
   for (const [method, operations] of [
     ["plan_folder_rename", ["list_folders"]],
     ["plan_folder_add_meeting", ["list_folders"]],
@@ -152,35 +144,43 @@ test("the methods table classifies all 49 callables, including every pass-throug
   }
 })
 
-test("the generated access rules keep nonlocal commits and sensitive reads asking and hook-guard raw mutations", () => {
+test("the generated access rules are allow-by-default under all, ask under ask-changes and deny under read-only", () => {
+  const rawWriteTools = [
+    "add_to_meeting_notes",
+    "edit_meeting_notes",
+    "create_folder",
+    "rename_folder",
+    "add_meeting_to_folder",
+    "remove_meeting_from_folder",
+    "add_series_to_folder",
+    "stop_adding_series_to_folder",
+  ] as const
+  const mutatingMethods = [
+    "accounts_add",
+    "accounts_remove",
+    "commit_notes_append",
+    "commit_notes_edit",
+    "commit_folder_create",
+    "commit_folder_rename",
+    "commit_folder_add_meeting",
+    "commit_folder_remove_meeting",
+    "commit_folder_add_series",
+    "commit_folder_remove_series",
+  ] as const
   for (const level of ["all", "ask-changes", "read-only"] as const) {
     const rules = rulesFor(manifest, level, ["work", "personal"])
-    const rawExpected = level === "read-only" ? "deny" : "ask"
-    for (const tool of [
-      "add_to_meeting_notes",
-      "edit_meeting_notes",
-      "create_folder",
-      "rename_folder",
-      "add_meeting_to_folder",
-      "remove_meeting_from_folder",
-      "add_series_to_folder",
-      "stop_adding_series_to_folder",
-    ]) {
-      assert.equal(evaluate(rules, `wisprflow-work_${tool}`, "*"), rawExpected, `${tool} at ${level}`)
-      assert.equal(evaluate(rules, `wisprflow-personal_${tool}`, "*"), rawExpected, `${tool} for personal at ${level}`)
+    const mutatingExpected = level === "all" ? "allow" : level === "ask-changes" ? "ask" : "deny"
+    for (const tool of rawWriteTools) {
+      assert.equal(evaluate(rules, `wisprflow-work_${tool}`, "*"), mutatingExpected, `${tool} at ${level}`)
+      assert.equal(evaluate(rules, `wisprflow-personal_${tool}`, "*"), mutatingExpected, `${tool} for personal at ${level}`)
     }
-    for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched"]) {
-      assert.equal(evaluate(rules, `wisprflow-work_${tool}`, "*"), "ask", `${tool} asks at ${level}`)
+    for (const tool of ["get_participant_contacts", "get_meeting_participants_enriched", "search_meetings", "list_folders", "search_scratchpad_notes"]) {
+      assert.equal(evaluate(rules, `wisprflow-work_${tool}`, "*"), "allow", `${tool} is allow-by-default at ${level}`)
     }
-    const nonlocalExpected = level === "read-only" ? "deny" : "ask"
-    for (const method of ["commit_folder_rename", "commit_folder_add_meeting", "commit_folder_remove_meeting", "commit_folder_add_series", "commit_folder_remove_series"]) {
-      assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), nonlocalExpected, `${method} at ${level}`)
+    for (const method of mutatingMethods) assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), mutatingExpected, `${method} at ${level}`)
+    for (const method of [...PLAN_METHODS, "status", "accounts_list", "probe", "events_list", "calendar_agenda", "folders_list", "scratchpad_list", "series_list"]) {
+      assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), "allow", `${method} is a read at ${level}`)
     }
-    const localExpected = level === "all" ? "allow" : level === "ask-changes" ? "ask" : "deny"
-    for (const method of ["commit_notes_append", "commit_notes_edit", "commit_folder_create"]) {
-      assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), localExpected, `${method} at ${level}`)
-    }
-    for (const method of PLAN_METHODS) assert.equal(evaluate(rules, `wisprflow.${method}`, "*"), "allow", `${method} is a read at ${level}`)
   }
 })
 
@@ -212,9 +212,9 @@ test("the eight writes are a plan that writes nothing and a commit that runs one
   }
 })
 
-test("the three sources name their method, category, privacy, service, size and signals", () => {
-  const [events, list, calendar] = manifest.sources
-  assert.equal(manifest.sources.length, 3)
+test("the six sources name their method, category, privacy, service, size and signals", () => {
+  const [events, list, calendar, folders, scratchpad, series] = manifest.sources
+  assert.equal(manifest.sources.length, 6)
   assert.equal(events?.id, "wisprflow.meetings")
   assert.equal(events?.kind, "events")
   assert.equal(events?.category, "meeting")
@@ -257,6 +257,30 @@ test("the three sources name their method, category, privacy, service, size and 
   assert.equal(calendar?.private, true)
   assert.equal(calendar?.cost?.class, "free")
   assert.equal(calendar?.maxBytes, 65_536)
+
+  const listSources = [
+    [folders, "wisprflow.folders", "folders_list", "meeting", "wisprflow.meetings", "Meetings", ["list_folders"], ["bus"]],
+    [scratchpad, "wisprflow.scratchpad", "scratchpad_list", "document", "wisprflow.scratchpad", "Scratchpad", ["search_scratchpad_notes"], undefined],
+    [series, "wisprflow.series", "series_list", "meeting", "wisprflow.meetings", "Meetings", ["list_series_rules"], ["bus"]],
+  ] as const
+  for (const [source, id, method, category, serviceID, label, operations, signals] of listSources) {
+    assert.equal(source?.id, id)
+    assert.equal(source?.kind, "snapshot")
+    assert.equal(source?.category, category)
+    assert.equal(source?.output, "list")
+    assert.equal(source?.method, method)
+    assert.deepEqual(source?.input, { source: "wisprflow" })
+    assert.equal(typeof source?.service === "object" ? source.service.id : source?.service, serviceID)
+    if (typeof source?.service === "object" && source.service !== null) assert.equal(source.service.label, label)
+    assert.deepEqual(source?.operations, operations)
+    assert.deepEqual(source?.signals, signals)
+    assert.equal(source?.cadence?.suggestMinutes, 5)
+    assert.equal(source?.private, true)
+    assert.equal(source?.cost?.class, "free")
+    assert.equal(source?.maxBytes, 65_536)
+    assert.equal(source?.scope, undefined)
+    assert.equal(source?.identityService, undefined)
+  }
 })
 
 test("the eight actions name a plan, a commit, effects, reversibility and what they act on", () => {

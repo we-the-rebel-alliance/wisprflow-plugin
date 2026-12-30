@@ -22,11 +22,15 @@ import { SINCE } from "../test/support/fake.ts"
 
 const host = fakeHost()
 const runtime = runtimeFor(host)
-const source = manifest.sources.find((item) => item.kind === "events")
-const snapshots = manifest.sources.filter((item) => item.kind === "snapshot")
-const snapshot = snapshots.find((item) => item.output === "list")
-const calendar = snapshots.find((item) => item.output === "agenda")
-if (source === undefined || snapshot === undefined || calendar === undefined) throw new Error("the manifest declares no meetings and calendar sources")
+const source = manifest.sources.find((item) => item.id === "wisprflow.meetings")
+const snapshot = manifest.sources.find((item) => item.id === "wisprflow.meetings.list")
+const calendar = manifest.sources.find((item) => item.id === "wisprflow.calendar")
+const folders = manifest.sources.find((item) => item.id === "wisprflow.folders")
+const scratchpad = manifest.sources.find((item) => item.id === "wisprflow.scratchpad")
+const series = manifest.sources.find((item) => item.id === "wisprflow.series")
+if (source === undefined || snapshot === undefined || calendar === undefined || folders === undefined || scratchpad === undefined || series === undefined) {
+  throw new Error("the manifest declares no meetings, calendar, folders, scratchpad and series sources")
+}
 
 /** A name-based actor id is a person, so it becomes the kit's placeholder. */
 function redactNameIDs(value) {
@@ -61,6 +65,12 @@ const emptyPage = await run(runtime, "events_list", { source: "wisprflow", since
 const snapshotAnswer = await run(runtime, "events_list", { source: "wisprflow", list: "meetings" }, work)
 const calendarAnswer = await run(runtime, "calendar_agenda", { source: "wisprflow" }, work)
 const personalCalendar = await run(runtime, "calendar_agenda", { source: "wisprflow" }, personal)
+const foldersAnswer = await run(runtime, "folders_list", { source: "wisprflow" }, work)
+const personalFolders = await run(runtime, "folders_list", { source: "wisprflow" }, personal)
+const scratchpadAnswer = await run(runtime, "scratchpad_list", { source: "wisprflow" }, work)
+const personalScratchpad = await run(runtime, "scratchpad_list", { source: "wisprflow" }, personal)
+const seriesAnswer = await run(runtime, "series_list", { source: "wisprflow" }, work)
+const personalSeries = await run(runtime, "series_list", { source: "wisprflow" }, personal)
 const probe = await run(runtime, "probe", { source: "wisprflow" }, work)
 const status = await run(runtime, "status", {})
 
@@ -109,6 +119,9 @@ const unknownSource = await refusal({ source: "other" }, work)
 const unknownScope = await refusal({ source: "wisprflow", scope: { folders: ["x"] } }, work)
 const snapshotExtra = await refusal({ source: "wisprflow", list: "meetings", extra: "x" }, work)
 const unknownCalendarSource = await refusal({ source: "calendar" }, work, "calendar_agenda")
+const unknownFoldersSource = await refusal({ source: "folders" }, work, "folders_list")
+const unknownScratchpadSource = await refusal({ source: "scratchpad" }, work, "scratchpad_list")
+const unknownSeriesSource = await refusal({ source: "series" }, work, "series_list")
 
 /** One input each preview accepts, by the action's id, built from the handler's own schema by hand. */
 const ACTION_INPUT = {
@@ -199,6 +212,9 @@ const rpcInputs = {
   accounts_list: {},
   calendar_agenda: { source: "wisprflow" },
   events_list: { source: "wisprflow", since: SINCE },
+  folders_list: { source: "wisprflow" },
+  scratchpad_list: { source: "wisprflow" },
+  series_list: { source: "wisprflow" },
   probe: { source: "wisprflow" },
   status: {},
 }
@@ -250,6 +266,33 @@ const fixture = {
         { name: "an unknown source is refused", input: { source: "calendar", account: work }, expect: "SOURCE_UNKNOWN", refuses: unknownCalendarSource },
       ],
       snapshot: { input: { source: "wisprflow", account: work }, answer: redactValue(calendarAnswer) },
+    },
+    [folders.id]: {
+      probe: { input: { source: "wisprflow", account: work }, answer: redactValue(probe) },
+      cases: [
+        { name: "the work account's folders", input: { source: "wisprflow", account: work }, answer: redactValue(foldersAnswer) },
+        { name: "the personal account's folders", input: { source: "wisprflow", account: personal }, answer: redactValue(personalFolders) },
+        { name: "an unknown source is refused", input: { source: "folders", account: work }, expect: "SOURCE_UNKNOWN", refuses: unknownFoldersSource },
+      ],
+      snapshot: { input: { source: "wisprflow", account: work }, answer: redactValue(foldersAnswer) },
+    },
+    [scratchpad.id]: {
+      probe: { input: { source: "wisprflow", account: work }, answer: redactValue(probe) },
+      cases: [
+        { name: "the work account's Scratchpad notes", input: { source: "wisprflow", account: work }, answer: redactValue(scratchpadAnswer) },
+        { name: "the personal account's Scratchpad notes", input: { source: "wisprflow", account: personal }, answer: redactValue(personalScratchpad) },
+        { name: "an unknown source is refused", input: { source: "scratchpad", account: work }, expect: "SOURCE_UNKNOWN", refuses: unknownScratchpadSource },
+      ],
+      snapshot: { input: { source: "wisprflow", account: work }, answer: redactValue(scratchpadAnswer) },
+    },
+    [series.id]: {
+      probe: { input: { source: "wisprflow", account: work }, answer: redactValue(probe) },
+      cases: [
+        { name: "the work account's series rules", input: { source: "wisprflow", account: work }, answer: redactValue(seriesAnswer) },
+        { name: "the personal account's series rules", input: { source: "wisprflow", account: personal }, answer: redactValue(personalSeries) },
+        { name: "an unknown source is refused", input: { source: "series", account: work }, expect: "SOURCE_UNKNOWN", refuses: unknownSeriesSource },
+      ],
+      snapshot: { input: { source: "wisprflow", account: work }, answer: redactValue(seriesAnswer) },
     },
   },
   events: { emitted, status: redactValue(status, ["events", "status"]) },

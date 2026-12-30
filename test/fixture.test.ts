@@ -63,11 +63,28 @@ const eventsSource = findSource(manifest, "wisprflow.meetings")
 const listSource = findSource(manifest, "wisprflow.meetings.list")
 if (eventsSource === undefined || listSource === undefined) throw new Error("the manifest declares no meetings sources")
 const calendarSource = findSource(manifest, "wisprflow.calendar")
+const foldersSource = findSource(manifest, "wisprflow.folders")
+const scratchpadSource = findSource(manifest, "wisprflow.scratchpad")
+const seriesSource = findSource(manifest, "wisprflow.series")
 const recordedEvents = fixture.sources["wisprflow.meetings"]
 const recordedList = fixture.sources["wisprflow.meetings.list"]
 const recordedCalendar = fixture.sources["wisprflow.calendar"]
-if (calendarSource === undefined) throw new Error("the manifest declares no calendar source")
-if (recordedEvents === undefined || recordedList === undefined || recordedCalendar === undefined) throw new Error("the fixture records no three sources")
+const recordedFolders = fixture.sources["wisprflow.folders"]
+const recordedScratchpad = fixture.sources["wisprflow.scratchpad"]
+const recordedSeries = fixture.sources["wisprflow.series"]
+if (calendarSource === undefined || foldersSource === undefined || scratchpadSource === undefined || seriesSource === undefined) {
+  throw new Error("the manifest declares no calendar, folders, scratchpad or series source")
+}
+if (
+  recordedEvents === undefined ||
+  recordedList === undefined ||
+  recordedCalendar === undefined ||
+  recordedFolders === undefined ||
+  recordedScratchpad === undefined ||
+  recordedSeries === undefined
+) {
+  throw new Error("the fixture records no six sources")
+}
 
 /** The fixture is redacted; name-based actor ids are placeholders and event hashes were recomputed. */
 function redactNameIDs(value: unknown): void {
@@ -186,6 +203,36 @@ test("the recorded calendar snapshot is what the calendar handler answers today"
   const accepted = acceptAnswer(calendarSource, account, answer)
   if (!accepted.ok) throw new Error(accepted.failure.message)
   assert.equal(accepted.kind, "snapshot")
+})
+
+test("the recorded folders, Scratchpad and series snapshots are what their handlers answer today", async () => {
+  const snapshots = [
+    ["wisprflow.folders", "folders_list", foldersSource, recordedFolders],
+    ["wisprflow.scratchpad", "scratchpad_list", scratchpadSource, recordedScratchpad],
+    ["wisprflow.series", "series_list", seriesSource, recordedSeries],
+  ] as const
+  for (const [id, method, source, recorded] of snapshots) {
+    for (const item of recorded.cases ?? []) {
+      const { account, input } = withoutAccount(item.input)
+      if (item.refuses !== undefined) {
+        await assert.rejects(
+          () => run(runtime, method, input, account),
+          (error: unknown) => error instanceof SourceError && redactText(error.message) === item.refuses,
+          item.name,
+        )
+        continue
+      }
+      assert.deepEqual(redactValue(await run(runtime, method, input, account)), item.answer, item.name)
+    }
+    const snapshot = recorded.snapshot
+    if (snapshot === undefined) throw new Error(`the fixture records no ${id} snapshot`)
+    const { account, input } = withoutAccount(snapshot.input)
+    const answer = await run(runtime, method, input, account)
+    assert.deepEqual(redactValue(answer), snapshot.answer, id)
+    const accepted = acceptAnswer(source, account, answer)
+    if (!accepted.ok) throw new Error(accepted.failure.message)
+    assert.equal(accepted.kind, "snapshot")
+  }
 })
 
 test("every recorded action's preview and commit is what the handlers answer today", async () => {
