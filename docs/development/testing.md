@@ -105,8 +105,9 @@ the host pack test also reads the registered skills.
 ## Grounded presentation example for #74
 
 The traceable synthetic fixtures are `BOUNDARY_MEETINGS` in `test/support/fake.ts`: they flow through
-`src/provider/meetings.ts` `events_list` into `test/unit/meetings.test.ts` and the host and packed route suites. In the
-fixed viewer zone `America/New_York` the emitted event facts are:
+`src/provider/meetings.ts` `events_list` into `test/unit/meetings.test.ts` and both fixed-clock host and packed route
+suites (`test/host/notes.test.ts` and `test/pack/routes.test.ts`). In the fixed viewer zone `America/New_York` the
+emitted event facts are:
 
 | Meeting id | Event `occurred_at` (UTC) | Worked local result | Event `url` | Event `text` (summary only) | Event `labels` |
 |---|---|---|---|---|---|
@@ -135,8 +136,8 @@ not model this plugin's MCP server status and credential connection shape. Actua
 |---|---|---|---|
 | `T1.synthetic-fixture` x 1 | plugin provider dependency | `test/support/opencode-host.ts` uses the real embedded OpenCode 2.6.7 host with the isolated synthetic vendor; `test/host/notes.test.ts` and `test/pack/routes.test.ts` use the default packed registration path | CLI warning remains without a trusted synthetic provider fixture |
 | `T1.cursor-persistence` x 1 | `events_list` | `test/host/notes.test.ts` continues a cursor in a fresh host; `test/pack/routes.test.ts` does the same through the installed tarball; `test/unit/meetings.test.ts` covers cursor continuation cases | Covered on built and packed routes; CLI warning remains |
-| `T1.replay-safe` x 1 | `commit_notes_append` | `test/unit/act.test.ts` commits every write once and refuses replay; `test/host/notes.test.ts` and `test/pack/routes.test.ts` prove an applied-then-lost append stays spent across restart while a new append is separate | Covered on act, built host and packed routes; CLI warning remains |
-| `T1.replay-safe` x 1 | `commit_notes_edit` | `test/unit/act.test.ts` commits every write once and refuses replay; `test/unit/actions.test.ts` edits the independent notes store; host and packed route suites decline a valid plan | Covered on act, built host and packed routes; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_notes_append` | `test/unit/act.test.ts` commits every write once and replays a completed plan to its recorded answer without a second write; its uncertain append refuses replay with `PLAN_USED`; `test/host/notes.test.ts` and `test/pack/routes.test.ts` prove an applied-then-lost append stays spent across restart while a new append is separate | Covered on act, built host and packed routes; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_notes_edit` | `test/unit/act.test.ts` commits every write once and replays a completed plan to its recorded answer without a second write; `test/unit/actions.test.ts` edits the independent notes store; the built host declines a valid plan; `test/pack/routes.test.ts` commits once, replays the same recorded answer with one edit call and one `changed` event, and separately declines a valid plan | Covered on act, built host and packed routes; CLI warning remains |
 | `T1.replay-safe` x 1 | `commit_folder_create` | `test/unit/act.test.ts` commits every write once, replays its recorded answer and refuses a plan for another account | Covered on act; CLI warning remains |
 | `T1.replay-safe` x 1 | `commit_folder_rename` | `test/unit/act.test.ts` commits every write once, replays its recorded answer and refuses a plan for another account | Covered on act; CLI warning remains |
 | `T1.replay-safe` x 1 | `commit_folder_add_meeting` | `test/unit/act.test.ts` commits every write once and replays without a second write; its ambiguous test keeps the plan spent; `test/unit/undo.test.ts` proves membership and undo | Covered on act and unit state tests; CLI warning remains |

@@ -56,6 +56,8 @@ export async function startWisprFlowHost(options: {
   readonly entry: string
   readonly root: string
   readonly fake?: ReturnType<typeof fakeHost>
+  /** Fix only the plugin runtime's captured clock during setup for a deterministic fixture, then restore Date.now. */
+  readonly clock?: number
 }): Promise<{
   readonly client: HostClient
   readonly directory: string
@@ -128,7 +130,14 @@ export async function startWisprFlowHost(options: {
         },
       })
       // One argument, as the real OpenCode loader calls setup; the contract's default registrar and journal are used.
-      return shipped.default.setup(proxied as never) as Promise<void>
+      if (options.clock === undefined) return shipped.default.setup(proxied as never) as Promise<void>
+      const realNow = Date.now
+      Date.now = () => options.clock as number
+      try {
+        return (await shipped.default.setup(proxied as never)) as Promise<void>
+      } finally {
+        Date.now = realNow
+      }
     },
   })
   const client = (await OpenCode.create({

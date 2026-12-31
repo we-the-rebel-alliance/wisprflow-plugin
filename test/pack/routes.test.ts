@@ -8,12 +8,13 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 import { defaultExecutionPath } from "@we-the-rebel-alliance/plugin-contract/execution"
+import { BOUNDARY_MEETINGS } from "../support/fake.ts"
 import { until } from "../support/until.ts"
 
 const repo = fileURLToPath(new URL("../..", import.meta.url))
 const VERSION = "2.6.7"
-const HOUR = 3_600_000
-const DAY = 24 * HOUR
+const FIXED_NOW = Date.parse("2026-11-25T09:00:00.000Z")
+const SINCE = "2026-11-01"
 
 function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): string {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", env })
@@ -37,10 +38,20 @@ function isolated(base: string): NodeJS.ProcessEnv {
   return env
 }
 
-function localDate(iso: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(iso))
+/** A worked fixed-viewer-zone example of an emitted UTC instant, with its offset; not a plugin answer formatter. */
+function viewerTime(iso: string, timeZone: string): { readonly local: string; readonly offset: string } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "longOffset",
+  }).formatToParts(new Date(iso))
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? ""
-  return `${part("year")}-${part("month")}-${part("day")}`
+  return { local: `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`, offset: part("timeZoneName") }
 }
 
 test("the packed tarball serves meeting attribution, cursor continuation, a declined edit and a recovered append", { timeout: 300_000 }, async () => {
@@ -68,31 +79,6 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
     const { startWisprFlowHost, rpcRefusal } = await import("../support/opencode-host.ts")
     const { fakeHost } = await import("../support/handlers.ts")
 
-    const now = Date.now()
-    const since = new Date(now - 7 * DAY).toISOString()
-    const meetings = [
-      {
-        id: "pack-01",
-        title: "Packed earlier synthetic meeting",
-        start_time: new Date(now - 5 * HOUR).toISOString(),
-        attendees: [{ name: "Ada Example", email: "ada@example.test" }],
-        share_link: "https://notes.example.test/shared/pack-01",
-        has_transcript: true,
-        summary: "Packed synthetic summary wording for pack-01.",
-        notes: "Packed private notes for pack-01.",
-        transcript: "Packed exact transcript wording for pack-01.",
-      },
-      {
-        id: "pack-02",
-        title: "Packed later synthetic meeting",
-        start_time: new Date(now - 3 * HOUR).toISOString(),
-        attendees: [],
-        share_link: "https://notes.example.test/shared/pack-02",
-        has_transcript: false,
-        summary: "Packed synthetic summary wording for pack-02.",
-        transcript: "Packed exact transcript wording for pack-02.",
-      },
-    ]
     const allow = async (host: { readonly directory: string; readonly client: { readonly session: { create(input: Record<string, unknown>): Promise<{ id: string }> } } }) => {
       const session = await host.client.session.create({
         location: { directory: host.directory },
@@ -106,10 +92,10 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
 
     let host: Awaited<ReturnType<typeof startWisprFlowHost>> | undefined
     try {
-      // Meeting time, link, summary wording and cursor continuation through the packed tarball in a fresh host.
+      // Fixed DST boundary meeting time, link, summary wording and cursor continuation through the packed tarball.
       const eventRoot = join(hostBase, "events")
-      const eventFake = fakeHost({ meetings: { work: meetings, personal: [] } })
-      host = await startWisprFlowHost({ entry, root: eventRoot, fake: eventFake })
+      const eventFake = fakeHost({ meetings: { work: BOUNDARY_MEETINGS, personal: [] } })
+      host = await startWisprFlowHost({ entry, root: eventRoot, fake: eventFake, clock: FIXED_NOW })
       const session = await allow(host)
       const guidance = await until("the packed skills are registered", async () => {
         const { data } = await host?.client.skill.list({ location: { directory: host.directory } }) ?? { data: [] }
@@ -119,30 +105,41 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       assert.match(guidance, /local time converted from Wispr Flow's UTC timestamp with the viewer's own\s+time zone, including daylight-saving boundaries/)
       assert.match(guidance, /quote transcript wording only\s+from `view_transcript`, never from a summary/)
       assert.match(guidance, /each\s+meeting's existing share link/)
-      const first = await rpc(host, "events_list", session, { source: "wisprflow", account: "work", since, limit: 1 })
+      const first = await rpc(host, "events_list", session, { source: "wisprflow", account: "work", since: SINCE, limit: 1 })
       const page = first.output as { readonly cursor?: string; readonly more?: boolean; readonly events: readonly { external_id: string; text: string; url?: string | null; labels?: readonly string[]; occurred_at: string }[] }
-      assert.equal(page.events[0]?.external_id, "pack-01")
-      assert.equal(page.events[0]?.text, "Packed synthetic summary wording for pack-01.")
-      assert.equal(page.events[0]?.url, "https://notes.example.test/shared/pack-01")
+      assert.equal(page.events[0]?.external_id, "boundary-before")
+      assert.equal(page.events[0]?.occurred_at, "2026-11-01T05:30:00.000Z")
+      assert.equal(page.events[0]?.text, "Summary wording before the clock change.")
+      assert.equal(page.events[0]?.url, "https://notes.wisprflow.ai/shared/boundary-before")
       assert.equal(page.events[0]?.labels?.includes("transcript"), true)
-      assert.equal(JSON.stringify(page).includes("Packed exact transcript wording"), false)
-      assert.equal(JSON.stringify(page).includes("Packed private notes"), false)
-      const occurred = String(page.events[0]?.occurred_at)
-      assert.equal(occurred, new Date(now - 5 * HOUR).toISOString())
-      const viewerZone = new Date(occurred).getUTCHours() >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago"
-      assert.notEqual(localDate(occurred, viewerZone), occurred.slice(0, 10), "the viewer's local day can differ from the UTC date")
+      assert.equal(JSON.stringify(page).includes("Exact transcript wording"), false)
+      assert.equal(JSON.stringify(page).includes("Private notes"), false)
+      assert.deepEqual(viewerTime(String(page.events[0]?.occurred_at), "America/New_York"), { local: "2026-11-01 01:30", offset: "GMT-04:00" })
       assert.ok(typeof page.cursor === "string" && page.cursor.length > 0)
       assert.equal(page.more, true)
       const cursor = page.cursor
       await host.close()
       host = undefined
-      host = await startWisprFlowHost({ entry, root: eventRoot, fake: eventFake })
-      const resumed = await rpc(host, "events_list", await allow(host), { source: "wisprflow", account: "work", cursor, limit: 1 })
-      const next = resumed.output as { readonly events: readonly { external_id: string; text: string; url?: string | null; labels?: readonly string[] }[] }
-      assert.deepEqual(next.events.map((event) => event.external_id), ["pack-02"])
-      assert.equal(next.events[0]?.text, "Packed synthetic summary wording for pack-02.")
-      assert.equal(next.events[0]?.url, "https://notes.example.test/shared/pack-02")
-      assert.equal(next.events[0]?.labels?.includes("transcript"), false)
+      host = await startWisprFlowHost({ entry, root: eventRoot, fake: eventFake, clock: FIXED_NOW })
+      const resumedSession = await allow(host)
+      const resumed = await rpc(host, "events_list", resumedSession, { source: "wisprflow", account: "work", cursor, limit: 1 })
+      const next = resumed.output as { readonly cursor?: string; readonly more?: boolean; readonly events: readonly { external_id: string; occurred_at: string; text: string; url?: string | null; labels?: readonly string[] }[] }
+      assert.deepEqual(next.events.map((event) => event.external_id), ["boundary-after"])
+      assert.equal(next.events[0]?.occurred_at, "2026-11-01T06:30:00.000Z")
+      assert.equal(next.events[0]?.text, "Summary wording after the clock change.")
+      assert.equal(next.events[0]?.url, "https://notes.wisprflow.ai/shared/boundary-after")
+      assert.equal(next.events[0]?.labels?.includes("transcript"), true)
+      assert.deepEqual(viewerTime(String(next.events[0]?.occurred_at), "America/New_York"), { local: "2026-11-01 01:30", offset: "GMT-05:00" })
+      assert.ok(typeof next.cursor === "string" && next.cursor.length > 0)
+      assert.equal(next.more, true)
+      const third = await rpc(host, "events_list", resumedSession, { source: "wisprflow", account: "work", cursor: next.cursor, limit: 1 })
+      const thirdPage = third.output as { readonly events: readonly { external_id: string; occurred_at: string; text: string; url?: string | null; labels?: readonly string[] }[] }
+      assert.deepEqual(thirdPage.events.map((event) => event.external_id), ["boundary-local-day"])
+      assert.equal(thirdPage.events[0]?.occurred_at, "2026-11-02T03:30:00.000Z")
+      assert.equal(thirdPage.events[0]?.text, "Summary wording at the local day boundary.")
+      assert.equal(thirdPage.events[0]?.url, "https://notes.wisprflow.ai/shared/boundary-local-day")
+      assert.equal(thirdPage.events[0]?.labels?.includes("transcript"), false)
+      assert.deepEqual(viewerTime(String(thirdPage.events[0]?.occurred_at), "America/New_York"), { local: "2026-11-01 22:30", offset: "GMT-05:00" })
       await host.close()
       host = undefined
 
@@ -177,6 +174,28 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       assert.equal(declineFake.calls.filter((call) => call.tool === "edit_meeting_notes").length, 0)
       assert.equal(declineFake.state.notes.work?.get("w-01"), before)
       assert.equal(host.emitted.filter((entry) => entry.event === "changed").length, 0)
+      await host.close()
+      host = undefined
+
+      // A successful edit through the packed tarball replays its recorded answer without a second edit or changed event.
+      const replayRoot = join(hostBase, "replay")
+      const replayFake = fakeHost()
+      host = await startWisprFlowHost({ entry, root: replayRoot, fake: replayFake })
+      const replaySession = await allow(host)
+      const editPlan = (await rpc(host, "plan_notes_edit", replaySession, { account: "work", meeting_id: "w-01", old_text: "Kickoff", new_text: "Kickoff, renamed" })).output as { planId?: string }
+      assert.ok(typeof editPlan.planId === "string" && editPlan.planId.length > 0)
+      const committedEdit = await rpc(host, "commit_notes_edit", replaySession, { planId: editPlan.planId })
+      const editOutput = committedEdit.output as { output?: Record<string, unknown> }
+      assert.equal(editOutput.output?.["replaced"], 7)
+      const notesAfterEdit = replayFake.state.notes.work?.get("w-01") ?? ""
+      assert.match(notesAfterEdit, /^Kickoff, renamed notes\./)
+      assert.equal(replayFake.calls.filter((call) => call.tool === "edit_meeting_notes").length, 1)
+      assert.equal(host.emitted.filter((entry) => entry.event === "changed").length, 1)
+      const replayedEdit = await rpc(host, "commit_notes_edit", replaySession, { planId: editPlan.planId })
+      assert.deepEqual(replayedEdit.output, committedEdit.output, "replaying the packed plan answers the recorded commit result")
+      assert.equal(replayFake.calls.filter((call) => call.tool === "edit_meeting_notes").length, 1, "the packed replay made no second edit call")
+      assert.equal(replayFake.state.notes.work?.get("w-01"), notesAfterEdit, "the packed replay left the notes store unchanged")
+      assert.equal(host.emitted.filter((entry) => entry.event === "changed").length, 1, "the packed replay emitted no second changed event")
       await host.close()
       host = undefined
 

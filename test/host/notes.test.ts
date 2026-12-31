@@ -10,42 +10,13 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { after, test } from "node:test"
 import { defaultExecutionPath } from "@we-the-rebel-alliance/plugin-contract/execution"
-import type { Meeting } from "../support/fake.ts"
+import { BOUNDARY_MEETINGS } from "../support/fake.ts"
 import { fakeHost } from "../support/handlers.ts"
 import { HOST_VERSION, rpcRefusal, startWisprFlowHost } from "../support/opencode-host.ts"
 
 const entry = fileURLToPath(new URL("../../dist/index.js", import.meta.url))
-const HOUR = 3_600_000
-const DAY = 24 * HOUR
-const NOW = Date.now()
-const SINCE = new Date(NOW - 7 * DAY).toISOString()
-
-const MEETINGS: readonly Meeting[] = [
-  {
-    id: "route-01",
-    title: "Earlier synthetic meeting",
-    start_time: new Date(NOW - 5 * HOUR).toISOString(),
-    attendees: [{ name: "Ada Example", email: "ada@example.test" }],
-    share_link: "https://notes.example.test/shared/route-01",
-    has_transcript: true,
-    summary: "Synthetic summary wording for route-01.",
-    notes: "Synthetic private notes for route-01.",
-    content: "Synthetic private content for route-01.",
-    transcript: "Synthetic exact transcript wording for route-01.",
-  },
-  {
-    id: "route-02",
-    title: "Later synthetic meeting",
-    start_time: new Date(NOW - 3 * HOUR).toISOString(),
-    attendees: [],
-    share_link: "https://notes.example.test/shared/route-02",
-    has_transcript: false,
-    summary: "Synthetic summary wording for route-02.",
-    notes: "Synthetic private notes for route-02.",
-    content: "Synthetic private content for route-02.",
-    transcript: "Synthetic exact transcript wording for route-02.",
-  },
-]
+const FIXED_NOW = Date.parse("2026-11-25T09:00:00.000Z")
+const SINCE = "2026-11-01"
 
 after(() => rmSync(ROOT, { recursive: true, force: true }))
 
@@ -63,19 +34,29 @@ async function allowSession(host: Host): Promise<string> {
 const rpc = (host: Host, method: string, sessionID: string, input: Readonly<Record<string, unknown>>) =>
   host.client.rpc.call({ rpcID: "wisprflow", method, input: { sessionID, input }, location: { directory: host.directory } })
 
-function localDate(iso: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(iso))
+/** A worked fixed-viewer-zone example of an emitted UTC instant, with its offset; not a plugin answer formatter. */
+function viewerTime(iso: string, timeZone: string): { readonly local: string; readonly offset: string } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "longOffset",
+  }).formatToParts(new Date(iso))
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? ""
-  return `${part("year")}-${part("month")}-${part("day")}`
+  return { local: `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`, offset: part("timeZoneName") }
 }
 
-test("meeting time, link and summary cross the RPC door, and a cursor continues in a fresh OpenCode host", { timeout: 180_000 }, async () => {
+test("fixed DST boundary meeting time, link and summary cross the RPC door, and a cursor continues in a fresh OpenCode host", { timeout: 180_000 }, async () => {
   assert.equal(HOST_VERSION, "2.6.7")
   const root = join(ROOT, "meeting-routes")
-  const fake = fakeHost({ meetings: { work: MEETINGS, personal: [] } })
+  const fake = fakeHost({ meetings: { work: BOUNDARY_MEETINGS, personal: [] } })
   let host: Host | undefined
   try {
-    host = await startWisprFlowHost({ entry, root, fake })
+    host = await startWisprFlowHost({ entry, root, fake, clock: FIXED_NOW })
     const session = await allowSession(host)
     const first = await rpc(host, "events_list", session, { source: "wisprflow", account: "work", since: SINCE, limit: 1 })
     const page = first.output as {
@@ -86,35 +67,52 @@ test("meeting time, link and summary cross the RPC door, and a cursor continues 
     assert.equal(page.events.length, 1)
     const firstEvent = page.events[0]
     assert.ok(firstEvent !== undefined)
-    assert.equal(firstEvent.external_id, "route-01")
-    assert.equal(firstEvent.text, "Synthetic summary wording for route-01.", "the event carries the summary wording")
-    assert.equal(firstEvent.url, "https://notes.example.test/shared/route-01", "the meeting link crosses the door")
+    assert.equal(firstEvent.external_id, "boundary-before")
+    assert.equal(firstEvent.occurred_at, "2026-11-01T05:30:00.000Z")
+    assert.equal(firstEvent.text, "Summary wording before the clock change.", "the event carries the summary wording")
+    assert.equal(firstEvent.url, "https://notes.wisprflow.ai/shared/boundary-before", "the meeting link crosses the door")
     assert.equal(firstEvent.labels?.includes("transcript"), true, "the transcript flag is kept as a label")
     const firstSerialized = JSON.stringify(firstEvent)
-    assert.equal(firstSerialized.includes("Synthetic exact transcript wording"), false, "transcript wording is not summary text")
-    assert.equal(firstSerialized.includes("Synthetic private"), false, "private notes and content stay out")
-    assert.equal(firstEvent.occurred_at, new Date(NOW - 5 * HOUR).toISOString())
-    const utcHour = new Date(firstEvent.occurred_at).getUTCHours()
-    const viewerZone = utcHour >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago"
-    assert.notEqual(localDate(firstEvent.occurred_at, viewerZone), firstEvent.occurred_at.slice(0, 10), "the viewer's local day can differ from the UTC date")
+    assert.equal(firstSerialized.includes("Exact transcript wording"), false, "transcript wording is not summary text")
+    assert.equal(firstSerialized.includes("Private notes"), false, "private notes and content stay out")
+    assert.deepEqual(viewerTime(firstEvent.occurred_at, "America/New_York"), { local: "2026-11-01 01:30", offset: "GMT-04:00" })
     assert.ok(typeof page.cursor === "string" && page.cursor.length > 0)
     assert.equal(page.more, true)
     const cursor = page.cursor
     await host.close()
     host = undefined
 
-    host = await startWisprFlowHost({ entry, root, fake })
+    host = await startWisprFlowHost({ entry, root, fake, clock: FIXED_NOW })
     const resumedSession = await allowSession(host)
     const next = await rpc(host, "events_list", resumedSession, { source: "wisprflow", account: "work", cursor, limit: 1 })
     const nextPage = next.output as {
+      readonly cursor?: string
       readonly more?: boolean
-      readonly events: readonly { readonly external_id: string; readonly text: string; readonly url?: string | null; readonly labels?: readonly string[] }[]
+      readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly text: string; readonly url?: string | null; readonly labels?: readonly string[] }[]
     }
-    assert.deepEqual(nextPage.events.map((event) => event.external_id), ["route-02"], "the fresh host continues after the first page without repeating it")
-    assert.equal(nextPage.events[0]?.text, "Synthetic summary wording for route-02.")
-    assert.equal(nextPage.events[0]?.url, "https://notes.example.test/shared/route-02")
-    assert.equal(nextPage.events[0]?.labels?.includes("transcript"), false)
-    assert.equal(JSON.stringify(nextPage).includes("Synthetic exact transcript wording"), false)
+    assert.deepEqual(nextPage.events.map((event) => event.external_id), ["boundary-after"], "the fresh host continues after the first page without repeating it")
+    const after = nextPage.events[0]
+    assert.ok(after !== undefined)
+    assert.equal(after.occurred_at, "2026-11-01T06:30:00.000Z")
+    assert.equal(after.text, "Summary wording after the clock change.")
+    assert.equal(after.url, "https://notes.wisprflow.ai/shared/boundary-after")
+    assert.equal(after.labels?.includes("transcript"), true)
+    assert.deepEqual(viewerTime(after.occurred_at, "America/New_York"), { local: "2026-11-01 01:30", offset: "GMT-05:00" })
+    assert.ok(typeof nextPage.cursor === "string" && nextPage.cursor.length > 0)
+    assert.equal(nextPage.more, true)
+    const third = await rpc(host, "events_list", resumedSession, { source: "wisprflow", account: "work", cursor: nextPage.cursor, limit: 1 })
+    const thirdPage = third.output as {
+      readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly text: string; readonly url?: string | null; readonly labels?: readonly string[] }[]
+    }
+    assert.deepEqual(thirdPage.events.map((event) => event.external_id), ["boundary-local-day"])
+    const localDay = thirdPage.events[0]
+    assert.ok(localDay !== undefined)
+    assert.equal(localDay.occurred_at, "2026-11-02T03:30:00.000Z")
+    assert.equal(localDay.text, "Summary wording at the local day boundary.")
+    assert.equal(localDay.url, "https://notes.wisprflow.ai/shared/boundary-local-day")
+    assert.equal(localDay.labels?.includes("transcript"), false)
+    assert.deepEqual(viewerTime(localDay.occurred_at, "America/New_York"), { local: "2026-11-01 22:30", offset: "GMT-05:00" })
+    assert.equal(JSON.stringify(thirdPage).includes("Exact transcript wording"), false)
   } finally {
     await host?.close()
   }
