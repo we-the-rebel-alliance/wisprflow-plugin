@@ -133,9 +133,8 @@ function fakeContext() {
 }
 
 /** A trusted host registration with a durable execution journal; the tests keep their own signed grant wiring. */
-function trustedRegistration(root: string) {
+function trustedRegistration(root: string, expiresAt = Date.now() + 86_400_000) {
   const journal = openExecutionJournal({ path: join(root, "execution.sqlite") })
-  const expiresAt = Date.now() + 86_400_000
   const execution = createHostExecution({
     journal,
     authorize() {
@@ -392,6 +391,76 @@ test("act runs an unhosted commit through ctx.permission.assert under allow-by-d
   }
 })
 
+test("every commit and accounts_remove refuse a declined permission ask with zero writes and no changed event", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wisprflow-act-"))
+  const fake = fakeHost()
+  let dynamicHandlerRan = false
+  const runtime = runtimeFor(fake, {
+    async accountsRemove() {
+      dynamicHandlerRan = true
+      throw new Error("the declined accounts_remove handler must not run")
+    },
+  })
+  const { context, host, emitted } = fakeContext()
+  const { publicKey } = generateKeyPairSync("ed25519")
+  const installed = { package: packageName, version, directory: root, manifest, hash: manifestHash(manifest) }
+  const trusted = trustedRegistration(root)
+  const registration = await trusted.registration.register(context, manifest, handlersFor(runtime), {
+    grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => NOW, store: { async consume() { return true } } },
+  })
+  const permission = context.permission as unknown as { assert: (request: Record<string, unknown>) => Promise<void> }
+  const allowAssert = context.permission.assert.bind(context.permission)
+  const actGrant = (action: string): ActGrant => ({ consumer: CONSUMER, action, account: "work", manifestHash: installed.hash })
+  let deniedAction: string | undefined
+  try {
+    permission.assert = async (request) => {
+      if (deniedAction !== undefined && String(request["action"]) === deniedAction) {
+        throw new Error("PermissionRejected: synthetic person declined")
+      }
+      await allowAssert(request as never)
+    }
+    for (const [action, commit, input] of CASES) {
+      const preview = await act(host, { installed, action, grant: actGrant(action), consumer: CONSUMER, phase: "preview", input })
+      assert.equal(preview.ok, true, preview.ok ? "" : `${action}: ${preview.failure.message}`)
+      if (!preview.ok || preview.phase !== "preview") continue
+      const callsAfterPreview = fake.calls.length
+      const changedAfterPreview = emitted.filter((entry) => entry.event === "changed").length
+      deniedAction = `wisprflow.${commit}`
+      const denied = await act(host, {
+        installed,
+        action,
+        grant: actGrant(action),
+        consumer: CONSUMER,
+        phase: "commit",
+        planId: preview.preview.planId,
+      })
+      deniedAction = undefined
+      assert.equal(denied.ok, false, `${commit} refuses a declined ask`)
+      if (!denied.ok) assert.equal(denied.failure.code, "PERMISSION_DENIED", commit)
+      assert.equal(fake.calls.length, callsAfterPreview, `${commit} made no provider call after the declined ask`)
+      assert.equal(emitted.filter((entry) => entry.event === "changed").length, changedAfterPreview, `${commit} emitted no changed event`)
+    }
+
+    const session = await host.openSession({ rules: [{ action: "*", resource: "*", effect: "allow" }], title: "Synthetic accounts remove refusal" })
+    try {
+      deniedAction = "wisprflow.accounts_remove"
+      const refused = await host.call({ package: packageName, method: "accounts_remove", sessionID: session.sessionID, input: { alias: "studio" } }).catch((error: unknown) => error)
+      deniedAction = undefined
+      assert.ok(refused instanceof Error)
+      const code = (refused as Error & { data?: { code?: string }; code?: string }).data?.code ?? (refused as Error & { code?: string }).code
+      assert.equal(code, "PERMISSION_DENIED")
+      assert.equal(dynamicHandlerRan, false, "accounts_remove did not run after the declined ask")
+      assert.equal(emitted.filter((entry) => entry.event === "changed").length, 0)
+    } finally {
+      await session.close()
+    }
+  } finally {
+    await registration.dispose()
+    trusted.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("commit_notes_edit declined by the person writes nothing and emits no changed event", async () => {
   const root = mkdtempSync(join(tmpdir(), "wisprflow-act-"))
   const fake = fakeHost()
@@ -406,6 +475,7 @@ test("commit_notes_edit declined by the person writes nothing and emits no chang
   const permission = context.permission as unknown as { assert: (request: Record<string, unknown>) => Promise<void> }
   const action = "wisprflow.notes-edit"
   const actGrant: ActGrant = { consumer: CONSUMER, action, account: "work", manifestHash: installed.hash }
+  const notesBefore = fake.state.notes.work?.get("w-01")
   try {
     const preview = await act(host, {
       installed,
@@ -413,7 +483,7 @@ test("commit_notes_edit declined by the person writes nothing and emits no chang
       grant: actGrant,
       consumer: CONSUMER,
       phase: "preview",
-      input: { meeting_id: "w-01", old_text: "example-old", new_text: "example-new" },
+      input: { meeting_id: "w-01", old_text: "Kickoff", new_text: "Kickoff, renamed" },
     })
     assert.equal(preview.ok, true)
     if (!preview.ok || preview.phase !== "preview") return
@@ -428,10 +498,123 @@ test("commit_notes_edit declined by the person writes nothing and emits no chang
     if (!denied.ok) assert.equal(denied.failure.code, "PERMISSION_DENIED")
     assert.ok(asks.includes("wisprflow.commit_notes_edit"), "commit_notes_edit asked before refusing")
     assert.equal(fake.calls.filter((call) => call.tool === "edit_meeting_notes").length, 0, "declining writes nothing")
+    assert.equal(fake.state.notes.work?.get("w-01"), notesBefore, "declining leaves the independent notes store unchanged")
     assert.equal(emitted.filter((entry) => entry.event === "changed").length, 0, "declining emits no changed event")
   } finally {
     await registration.dispose()
     trusted.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("an applied-then-lost notes append stays spent across a restart, keeps one passage, and a deliberate new append is separate", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wisprflow-act-"))
+  const fake = fakeHost({ writeFailAfter: { work: "the connection dropped after the request was sent" } })
+  const runtime = runtimeFor(fake)
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+  let number = 0
+  const installed = { package: packageName, version, directory: root, manifest, hash: manifestHash(manifest) }
+  const action = "wisprflow.notes-append"
+  const actGrant: ActGrant = { consumer: CONSUMER, action, account: "work", manifestHash: installed.hash }
+  const sign = (planId: string): string =>
+    signGrant({
+      key: privateKey,
+      kid: "host_test",
+      audience: packageName,
+      consumer: CONSUMER,
+      capability: "wisprflow.commit_notes_append",
+      account: "work",
+      act: action,
+      manifest: installed.hash,
+      input: { planId },
+      iat: NOW,
+      exp: NOW + 60,
+      jti: `grant_restart_${++number}`,
+      cfm: true,
+    })
+  const authorityExpiresAt = Date.now() + 86_400_000
+  const start = async () => {
+    const session = fakeContext()
+    const trusted = trustedRegistration(root, authorityExpiresAt)
+    const registration = await trusted.registration.register(session.context, manifest, handlersFor(runtime), {
+      grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => NOW, store: { async consume() { return true } } },
+    })
+    let closed = false
+    return {
+      ...session,
+      async close() {
+        if (closed) return
+        closed = true
+        await registration.dispose()
+        trusted.close()
+      },
+    }
+  }
+  const firstText = "## Prep\n\nSynthetic appended passage."
+  const secondText = "## Follow-up\n\nA deliberately new passage."
+  let open: Awaited<ReturnType<typeof start>> | undefined
+  try {
+    open = await start()
+    const preview = await act(open.host, {
+      installed,
+      action,
+      grant: actGrant,
+      consumer: CONSUMER,
+      phase: "preview",
+      input: { meeting_id: "w-01", text: firstText },
+    })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const planId = preview.preview.planId
+    const lost = await act(open.host, { installed, action, grant: actGrant, consumer: CONSUMER, phase: "commit", planId, grantToken: sign(planId) })
+    assert.equal(lost.ok, false, "an applied append whose reply is lost is not success")
+    if (!lost.ok) {
+      assert.equal(lost.failure.code, "UNAVAILABLE")
+      assert.match(lost.failure.next, /Do not retry automatically/)
+    }
+    const afterLoss = fake.state.notes.work?.get("w-01") ?? ""
+    assert.equal(afterLoss.split(firstText).length - 1, 1, "the provider applied the append once before losing the reply")
+    assert.equal(fake.calls.filter((call) => call.tool === "add_to_meeting_notes").length, 1)
+    assert.equal(open.emitted.filter((entry) => entry.event === "changed").length, 0)
+    await open.close()
+    open = undefined
+    delete fake.state.failAfter.work
+
+    open = await start()
+    const replay = await act(open.host, { installed, action, grant: actGrant, consumer: CONSUMER, phase: "commit", planId, grantToken: sign(planId) })
+    assert.equal(replay.ok, false, "the spent plan cannot append again after a restart")
+    if (!replay.ok) assert.equal(replay.failure.code, "PLAN_USED")
+    assert.equal(fake.state.notes.work?.get("w-01"), afterLoss, "the restart replay leaves the notes and one passage alone")
+    assert.equal(fake.calls.filter((call) => call.tool === "add_to_meeting_notes").length, 1, "no ambiguous append reached the provider again")
+    assert.equal(open.emitted.filter((entry) => entry.event === "changed").length, 0)
+
+    const next = await act(open.host, {
+      installed,
+      action,
+      grant: actGrant,
+      consumer: CONSUMER,
+      phase: "preview",
+      input: { meeting_id: "w-01", text: secondText },
+    })
+    assert.equal(next.ok, true)
+    if (!next.ok || next.phase !== "preview") return
+    const committed = await act(open.host, {
+      installed,
+      action,
+      grant: actGrant,
+      consumer: CONSUMER,
+      phase: "commit",
+      planId: next.preview.planId,
+      grantToken: sign(next.preview.planId),
+    })
+    assert.equal(committed.ok, true, committed.ok ? "" : committed.failure.message)
+    const finalNotes = fake.state.notes.work?.get("w-01") ?? ""
+    assert.equal(finalNotes.split(firstText).length - 1, 1, "the first appended passage remains once")
+    assert.equal(finalNotes.split(secondText).length - 1, 1, "the deliberately new append is a separate passage")
+    assert.equal(fake.calls.filter((call) => call.tool === "add_to_meeting_notes").length, 2, "only the new preview's commit ran a new write")
+    assert.equal(open.emitted.filter((entry) => entry.event === "changed").length, 1, "only the successful new commit emitted changed")
+  } finally {
+    await open?.close()
     rmSync(root, { recursive: true, force: true })
   }
 })

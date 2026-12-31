@@ -75,8 +75,8 @@ scripts/         bundle.mjs (esbuild) and record-fixture.mjs (the synthetic reco
 - `test/unit/manifest.test.ts` proves the method classes, allow-by-default rules at every access level, the action effects and reversibility, and no stale `effect: ask`.
 - `test/unit/handlers.test.ts` drives the handler table, checks every answer with the contract's own consumer check, and proves one traced account event per state change and none when the state repeats.
 - `test/unit/manifest.test.ts` proves all 52 methods, the six sources, the eight actions and the bus event; `test/unit/snapshots.test.ts` proves the three list snapshots and their refusals; and `test/unit/skills.test.ts` proves the frontmatter checks and `SCHEMA_VIOLATION` from a broken skill file; `test/unit/exports.test.ts` proves every name `src/`, `test/support/` or `scripts/` exports is imported by name.
-- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.6.7 host and proves every shipped skill id is registered.
-- `test/fixture.test.ts` replays `fixtures/conformance.json`, which `npm run fixtures` rebuilds from the synthetic provider; `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.6.7 with it.
+- `test/host/skills.test.ts` loads the built bundle in the embedded OpenCode 2.6.7 host and proves every shipped skill id is registered; `test/host/notes.test.ts` drives meeting attribution, cursor continuation, a declined notes edit and an applied-then-lost append through the embedded host routes.
+- `test/fixture.test.ts` replays `fixtures/conformance.json`, which `npm run fixtures` rebuilds from the synthetic provider; `test/pack/pack.test.ts` installs the packed tarball and starts OpenCode 2.6.7 with it, and `test/pack/routes.test.ts` drives the same meeting and notes routes through the installed tarball with the separate notes store.
 
 ## Docs
 

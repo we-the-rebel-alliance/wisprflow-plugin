@@ -19,6 +19,12 @@ export interface Meeting {
   readonly owner?: { readonly name: string }
   readonly has_transcript?: boolean
   readonly summary?: string
+  /** Private notes body the synthetic provider holds separately from the summary. */
+  readonly notes?: string
+  /** Private notes body a provider answer might carry beside its summary; never an event summary. */
+  readonly content?: string
+  /** Verbatim transcript body a provider answer might carry beside its summary; never an event summary. */
+  readonly transcript?: string
 }
 
 /** The work account's meetings; the same people, times and titles are invented. */
@@ -31,6 +37,7 @@ export const MEETINGS: readonly Meeting[] = [
     share_link: "https://notes.wisprflow.ai/shared/w-01",
     has_transcript: true,
     summary: "The kickoff summary.",
+    notes: "Kickoff notes.",
   },
   { id: "w-02", title: "Their notes", start_time: "2026-11-02T15:00:00Z", attendees: [], shared: true, owner: { name: "Bo Placeholder" } },
   { id: "w-03a", title: "Tie A", start_time: "2026-11-09T08:00:00Z", attendees: [] },
@@ -42,6 +49,50 @@ export const MEETINGS: readonly Meeting[] = [
 
 /** The personal account's own meeting, with nobody else's. */
 export const PERSONAL: readonly Meeting[] = [{ id: "p-01", title: "Weekend", start_time: "2026-11-03T12:00:00Z", attendees: [{ name: "Rowan Vale" }] }]
+
+/**
+ * Synthetic meetings at a local-day boundary and across a daylight-saving change, with deliberately different notes,
+ * transcript and summary wording, all invented. In the viewer's America/New_York zone, 2026-11-01 05:30 UTC is
+ * 01:30 EDT, 2026-11-01 06:30 UTC is 01:30 EST, and 2026-11-02 03:30 UTC is still 22:30 EST on 1 November.
+ */
+export const BOUNDARY_MEETINGS: readonly Meeting[] = [
+  {
+    id: "boundary-before",
+    title: "Before the clock change",
+    start_time: "2026-11-01T05:30:00.000Z",
+    attendees: [{ name: "Ada Example", email: "ada@example.test" }],
+    share_link: "https://notes.wisprflow.ai/shared/boundary-before",
+    has_transcript: true,
+    summary: "Summary wording before the clock change.",
+    notes: "Private notes wording before the clock change.",
+    content: "Private notes content before the clock change.",
+    transcript: "Exact transcript wording before the clock change.",
+  },
+  {
+    id: "boundary-after",
+    title: "After the clock change",
+    start_time: "2026-11-01T06:30:00.000Z",
+    attendees: [],
+    share_link: "https://notes.wisprflow.ai/shared/boundary-after",
+    has_transcript: true,
+    summary: "Summary wording after the clock change.",
+    notes: "Private notes wording after the clock change.",
+    content: "Private notes content after the clock change.",
+    transcript: "Exact transcript wording after the clock change.",
+  },
+  {
+    id: "boundary-local-day",
+    title: "Local day boundary",
+    start_time: "2026-11-02T03:30:00.000Z",
+    attendees: [{ name: "Lin Sample" }],
+    share_link: "https://notes.wisprflow.ai/shared/boundary-local-day",
+    has_transcript: false,
+    summary: "Summary wording at the local day boundary.",
+    notes: "Private notes wording at the local day boundary.",
+    content: "Private notes content at the local day boundary.",
+    transcript: "Exact transcript wording at the local day boundary.",
+  },
+]
 
 /** One upcoming calendar event, as `list_upcoming_meetings` answers it. */
 export interface UpcomingEvent {

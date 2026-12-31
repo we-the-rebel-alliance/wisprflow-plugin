@@ -1,0 +1,187 @@
+/**
+ * A real embedded OpenCode 2.6.7 host with a synthetic Wispr Flow vendor on the other side.
+ *
+ * The shipped plugin bundle runs its own setup, accounts, provider, handlers and default contract registration unchanged:
+ * the host calls setup with one argument, exactly as the packed OpenCode host does, so the plugin opens its own durable
+ * journal under `XDG_DATA_HOME`. Only the host's vendor-facing reads are replaced with the stateful synthetic provider
+ * in `handlers.ts`: its tool list, MCP server status, active sign-in and permission/tool plumbing stay the real embedded
+ * host. A fresh host in the same test process reuses the plugin's durable execution journal, so a restart is a real
+ * reload of the plugin rather than an in-memory replay.
+ */
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { OpenCode } from "@opencode/sdk"
+import { Plugin } from "@opencode/plugin"
+import { fakeHost, OPTIONS } from "./handlers.ts"
+import { until } from "./until.ts"
+
+/** The supported host release every host-route test pins. */
+export const HOST_VERSION = "2.6.7"
+
+interface Emitted {
+  readonly event: string
+  readonly data: Readonly<Record<string, unknown>>
+}
+
+interface HostClient {
+  readonly plugin: {
+    list(input: { location: { directory: string } }): Promise<{ data: readonly { id?: string; state?: { status?: string; error?: string } }[] }>
+  }
+  readonly session: {
+    create(input: { location: { directory: string }; agent: string; permissions?: readonly Record<string, unknown>[] }): Promise<{ id: string }>
+  }
+  readonly rpc: {
+    call(input: {
+      rpcID: string
+      method: string
+      input: Readonly<Record<string, unknown>>
+      location: { directory: string }
+    }): Promise<{ output?: unknown }>
+  }
+  readonly permission: {
+    list(input: { sessionID: string }): Promise<readonly { id: string; action?: string; resources?: readonly string[] }[]>
+    reply(input: { sessionID: string; requestID: string; decision: string; message?: string }): Promise<void>
+  }
+  readonly skill: {
+    list(input: { location: { directory: string } }): Promise<{ data: readonly { id?: string; name?: string; content?: string }[] }>
+  }
+  close(): Promise<void>
+}
+
+let sequence = 0
+
+/** Start one embedded host with the bundle at `entry`, wired to `fake` as its vendor. */
+export async function startWisprFlowHost(options: {
+  readonly entry: string
+  readonly root: string
+  readonly fake?: ReturnType<typeof fakeHost>
+}): Promise<{
+  readonly client: HostClient
+  readonly directory: string
+  readonly fake: ReturnType<typeof fakeHost>
+  readonly emitted: Emitted[]
+  close(): Promise<void>
+}> {
+  const fake = options.fake ?? fakeHost()
+  const base = join(options.root, `opencode-${++sequence}`)
+  const directory = join(base, "work")
+  const config = join(base, "config")
+  mkdirSync(directory, { recursive: true })
+  mkdirSync(config, { recursive: true })
+  const emitted: Emitted[] = []
+  const shipped = (await import(pathToFileURL(options.entry).href)) as {
+    default: { id: string; setup: (context: never, register?: unknown) => Promise<unknown> | unknown }
+  }
+  const wrapped = Plugin.define({
+    id: shipped.default.id,
+    async setup(context) {
+      const proxied = new Proxy(context, {
+        get(target, key, receiver) {
+          if (key === "options") return OPTIONS
+          if (key === "tool") return { ...target.tool, list: async () => await fake.host.tools() }
+          if (key === "mcp") return { ...target.mcp, list: async () => ({ data: await fake.host.servers() }) }
+          if (key === "integration") {
+            return {
+              ...target.integration,
+              connection: {
+                ...target.integration.connection,
+                active: async (integrationID: string) => await fake.host.activeConnection(integrationID),
+              },
+            }
+          }
+          if (key === "rpc") {
+            return new Proxy(target.rpc, {
+              get(rpcTarget, field) {
+                if (field === "register") {
+                  return async (definition: unknown, handlers: unknown) => {
+                    const registration = await rpcTarget.register(definition as never, handlers as never)
+                    return new Proxy(registration, {
+                      get(reg, member) {
+                        if (member === "events" && reg.events !== undefined) {
+                          return new Proxy(reg.events, {
+                            get(events, field) {
+                              if (field === "emit") {
+                                return async (event: string, data: Readonly<Record<string, unknown>>) => {
+                                  emitted.push({ event, data })
+                                  const emit = (events as { emit?: (name: string, value: Readonly<Record<string, unknown>>) => Promise<unknown> }).emit
+                                  return await emit?.(event, data)
+                                }
+                              }
+                              const value = Reflect.get(events, field)
+                              return typeof value === "function" ? value.bind(events) : value
+                            },
+                          })
+                        }
+                        const value = Reflect.get(reg, member)
+                        return typeof value === "function" ? value.bind(reg) : value
+                      },
+                    })
+                  }
+                }
+                const value = Reflect.get(rpcTarget, field)
+                return typeof value === "function" ? value.bind(rpcTarget) : value
+              },
+            })
+          }
+          return Reflect.get(target, key, receiver)
+        },
+      })
+      // One argument, as the real OpenCode loader calls setup; the contract's default registrar and journal are used.
+      return shipped.default.setup(proxied as never) as Promise<void>
+    },
+  })
+  const client = (await OpenCode.create({
+    plugins: [wrapped as Plugin.Plugin],
+    app: { version: "2.6.7" },
+    config: {
+      content: JSON.stringify({
+        providers: { lmstudio: { settings: { baseURL: "" } }, ollama: { settings: { baseURL: "" } }, vllm: { settings: { baseURL: "" } } },
+      }),
+      directory: config,
+      project: false,
+      claude: false,
+    },
+    database: { path: join(base, "opencode.db") },
+    models: { fetch: false },
+    fs: { filewatcher: false },
+    fetch: (input: Request | string | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return globalThis.fetch(input, init)
+      return Promise.reject(new Error(`the host test blocked a fetch to ${url.origin}`))
+    },
+    log: { level: "error", emit: () => {} },
+  })) as unknown as HostClient
+  try {
+    await until("the Wispr Flow plugin is active", async () => {
+      const { data } = await client.plugin.list({ location: { directory } })
+      const entry = data.find((plugin) => plugin.id === "wisprflow")
+      if (entry?.state?.status === "failed") throw new Error(`the Wispr Flow plugin failed: ${entry.state.error ?? "no reason"}`)
+      return entry?.state?.status === "active"
+    })
+  } catch (error) {
+    await client.close().catch(() => undefined)
+    throw error
+  }
+  return {
+    client,
+    directory,
+    fake,
+    emitted,
+    async close() {
+      await client.close().catch(() => undefined)
+    },
+  }
+}
+
+/** The refusal code an RPC call or a permission reply carried, for tests that expect a refusal. */
+export async function rpcRefusal(call: () => Promise<unknown>): Promise<{ readonly code: string; readonly message: string }> {
+  try {
+    await call()
+  } catch (error) {
+    const value = error as { readonly code?: unknown; readonly message?: unknown; readonly data?: { readonly code?: unknown } }
+    const code = typeof value.data?.code === "string" ? value.data.code : typeof value.code === "string" ? value.code : "UNAVAILABLE"
+    return { code, message: typeof value.message === "string" ? value.message : String(error) }
+  }
+  return { code: "OK", message: "the call answered successfully" }
+}

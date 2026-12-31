@@ -18,7 +18,7 @@ import {
   SOURCE,
   VISIBLE_MS,
 } from "../../src/provider/meetings.ts"
-import { capped, DAY, digestOf, EXPECTED, MEETINGS, NOW, PERSONAL, SECRET, SINCE, wisprflow, type Meeting } from "../support/fake.ts"
+import { BOUNDARY_MEETINGS, capped, DAY, digestOf, EXPECTED, MEETINGS, NOW, PERSONAL, SECRET, SINCE, wisprflow, type Meeting } from "../support/fake.ts"
 
 const SOURCE_ITEM = findSource(manifest, "wisprflow.meetings")
 if (SOURCE_ITEM === undefined) throw new Error("the manifest declares no wisprflow.meetings source")
@@ -163,6 +163,58 @@ test("each meeting is one event: attendees and a shared meeting's owner as actor
     actors: [{ role: "owner", id: "name:Bo%20Placeholder", name: "Bo Placeholder" }],
     ids: { meetingId: "w-02" },
   })
+})
+
+/**
+ * A worked fixed-viewer-zone example of an emitted UTC instant, with its offset, through the runtime's zone rules.
+ * This only grounds the fixture timestamps; it is not plugin output and does not verify a model answer.
+ */
+function viewerTime(iso: string, timeZone: string): { readonly local: string; readonly offset: string } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "longOffset",
+  }).formatToParts(new Date(iso))
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? ""
+  return { local: `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`, offset: part("timeZoneName") }
+}
+
+test("meeting events keep UTC instants, share links, summary wording and transcript labels distinct for a fixed viewer-zone example across local-day and daylight-saving boundaries", async () => {
+  const page = await list(wisprflow(10, BOUNDARY_MEETINGS))({ since: "2026-11-01", limit: 10 })
+  const byId = new Map(page.events.map((event) => [event.external_id, event]))
+  const expected = [
+    ["boundary-before", "Summary wording before the clock change.", "Exact transcript wording before the clock change.", "https://notes.wisprflow.ai/shared/boundary-before", true],
+    ["boundary-after", "Summary wording after the clock change.", "Exact transcript wording after the clock change.", "https://notes.wisprflow.ai/shared/boundary-after", true],
+    ["boundary-local-day", "Summary wording at the local day boundary.", "Exact transcript wording at the local day boundary.", "https://notes.wisprflow.ai/shared/boundary-local-day", false],
+  ] as const
+  for (const [id, summary, transcript, link, hasTranscript] of expected) {
+    const event = byId.get(id)
+    assert.ok(event !== undefined, id)
+    assert.equal(event.text, summary, `${id} carries the summary wording`)
+    assert.equal(event.url, link, `${id} keeps its meeting link`)
+    assert.equal(event.labels.includes("transcript"), hasTranscript, `${id} labels transcript only from the supplied flag`)
+    const serialized = JSON.stringify(event)
+    assert.equal(serialized.includes(transcript), false, `${id} never carries transcript wording as summary text`)
+    assert.equal(serialized.includes("Private notes"), false, `${id} never carries private notes`)
+  }
+  const occurred = (id: string) => String(byId.get(id)?.occurred_at)
+  assert.equal(occurred("boundary-before"), "2026-11-01T05:30:00.000Z")
+  assert.equal(occurred("boundary-after"), "2026-11-01T06:30:00.000Z")
+  // The worked example maps those emitted instants into a fixed viewer zone; the plugin itself emits UTC.
+  const before = viewerTime(occurred("boundary-before"), "America/New_York")
+  const after = viewerTime(occurred("boundary-after"), "America/New_York")
+  const localDay = viewerTime(occurred("boundary-local-day"), "America/New_York")
+  assert.deepEqual(before, { local: "2026-11-01 01:30", offset: "GMT-04:00" })
+  assert.deepEqual(after, { local: "2026-11-01 01:30", offset: "GMT-05:00" })
+  assert.equal(before.local, after.local, "the two sides of the daylight-saving change share a wall-clock time")
+  assert.notEqual(before.offset, after.offset, "the viewer offset follows the daylight-saving boundary")
+  assert.equal(occurred("boundary-local-day"), "2026-11-02T03:30:00.000Z")
+  assert.deepEqual(localDay, { local: "2026-11-01 22:30", offset: "GMT-05:00" }, "the UTC date differs from the viewer's local day")
 })
 
 test("labels come only from supplied flags, and private notes or transcript bodies never enter the event", async () => {
