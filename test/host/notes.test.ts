@@ -132,7 +132,7 @@ test("the shipped skills registered in the host carry the fixed-viewer-zone conv
       const brief = data.find((skill) => skill.id === "wisprflow-meeting-brief")
       return wisprflow?.content !== undefined && brief?.content !== undefined ? { wisprflow: wisprflow.content, brief: brief.content } : undefined
     })
-    assert.match(skills.wisprflow, /convert each timestamp with the viewer's own time zone, including\s+daylight-saving boundaries/)
+    assert.match(skills.wisprflow, /convert each timestamp\s+with the viewer's own time zone, including\s+daylight-saving boundaries/)
     assert.match(skills.wisprflow, /Keep the meeting's\s+share link/)
     assert.match(skills.wisprflow, /provider's summary, not the private notes or the\s+transcript body/)
     assert.match(skills.brief, /a summary is not a transcript, and quote transcript wording only\s+from `view_transcript`, never from a summary/)
