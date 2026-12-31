@@ -80,8 +80,11 @@ interface FakeState {
   readonly folders: Record<string, Map<string, SyntheticFolder>>
   readonly memberships: Record<string, Map<string, Set<string>>>
   readonly rules: Record<string, Map<string, SyntheticRule>>
+  readonly notes: Record<string, Map<string, string>>
   readonly nextRule: Record<string, number>
   readonly credentials: Record<string, SyntheticCredential>
+  /** A write tool that applies its effect and then drops the reply, by alias; a test may clear it after one attempt. */
+  readonly failAfter: Record<string, string>
 }
 
 interface FakeHost {
@@ -173,7 +176,15 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
   const serverName = (alias: string) => (alias === "default" ? "wisprflow" : `wisprflow-${alias}`)
   const listed = new Set<string>([...READS, ...WRITES].filter((tool) => !(options.missing ?? []).includes(tool)))
 
-  const state: FakeState = { folders: {}, memberships: {}, rules: {}, nextRule: {}, credentials: {} }
+  const state: FakeState = {
+    folders: {},
+    memberships: {},
+    rules: {},
+    notes: {},
+    nextRule: {},
+    credentials: {},
+    failAfter: { ...(options.writeFailAfter ?? {}) },
+  }
   const STARTS_FROM = "2026-01-01T00:00:00Z"
   for (const alias of aliases) {
     state.nextRule[alias] = 2
@@ -187,6 +198,7 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
     )
     state.memberships[alias] = new Map(folders.map((entry) => [entry.id, new Set<string>()]))
     state.rules[alias] = new Map()
+    state.notes[alias] = new Map((meetings[alias] ?? []).map((entry) => [entry.id, entry.notes ?? ""]))
     const seeded = state.folders[alias]?.has("folder-shared") === true ? "folder-shared" : state.folders[alias]?.keys().next().value
     if (seeded !== undefined) {
       state.rules[alias]?.set("rule-01", { id: "rule-01", folderID: seeded, scope: "all", startsFrom: STARTS_FROM, added: new Set() })
@@ -204,10 +216,37 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
     return members
   }
 
+  const notesOf = (alias: string): Map<string, string> => {
+    let notes = state.notes[alias]
+    if (notes === undefined) {
+      notes = new Map()
+      state.notes[alias] = notes
+    }
+    return notes
+  }
+
   /** Apply one write to the synthetic state and return the default answer its change produces. */
   const applyWrite = (alias: string, tool: string, value: Record<string, unknown>): Record<string, unknown> => {
     const folderID = typeof value["folder_id"] === "string" ? value["folder_id"] : undefined
     const meetingID = typeof value["meeting_id"] === "string" ? value["meeting_id"] : undefined
+    const calendarID = typeof value["calendar_id"] === "string" ? value["calendar_id"] : undefined
+    const noteTarget = meetingID ?? calendarID
+    if (tool === "add_to_meeting_notes" && noteTarget !== undefined && typeof value["text"] === "string") {
+      const text = value["text"]
+      const notes = notesOf(alias)
+      const existing = notes.get(noteTarget) ?? ""
+      // The provider's own repeat rule: text that already ends the notes is a no-op with already_present true.
+      if (existing.endsWith(text)) return { outcome: "ok", already_present: true }
+      notes.set(noteTarget, existing === "" ? text : `${existing}\n${text}`)
+      return { outcome: "ok" }
+    }
+    if (tool === "edit_meeting_notes" && noteTarget !== undefined && typeof value["old_text"] === "string" && typeof value["new_text"] === "string") {
+      const notes = notesOf(alias)
+      const existing = notes.get(noteTarget) ?? ""
+      if (!existing.includes(value["old_text"])) throw new Error("the old text was not found in the synthetic meeting notes")
+      notes.set(noteTarget, existing.replace(value["old_text"], value["new_text"]))
+      return { outcome: "ok" }
+    }
     if (tool === "add_meeting_to_folder" && folderID !== undefined && meetingID !== undefined) {
       const members = membershipOf(alias, folderID)
       if (members.has(meetingID)) return { outcome: "ok", already_in_folder: true }
@@ -367,7 +406,7 @@ export function fakeHost(options: HostOptions = {}): FakeHost {
             const failure = options.writeFail?.[alias]
             if (failure !== undefined) throw new Error(failure)
             const applied = applyWrite(alias, tool, value)
-            const ambiguous = options.writeFailAfter?.[alias]
+            const ambiguous = state.failAfter[alias]
             if (ambiguous !== undefined) throw new Error(ambiguous)
             const answer = options.answers?.[tool] ?? applied
             // The request is echoed as the tool's own record of what it was called with, and a stated answer wins over

@@ -63,14 +63,16 @@ The plugin declares six sources: `wisprflow.meetings`, `wisprflow.meetings.list`
   `since`, `cursor`, `limit` (1 to 500), `source` `wisprflow` and `account`; pass the previous page's `cursor` and its
   `account`. Without a cursor it starts at `since`, or 24 hours ago. Its labels state `shared` when the meeting belongs
   to someone else and `transcript` only when the provider supplied `has_transcript: true`; the event text is the
-  provider's summary, not the private notes or the transcript body.
+  provider's summary, not the private notes or the transcript body, and `transcript` is a flag rather than a claim that
+  the text is a transcript. Keep the meeting's share link when you present it. Times are UTC: convert each timestamp
+  with the viewer's own time zone, including daylight-saving boundaries, before showing local time.
 - `tools.wisprflow.events_list` with `list: "meetings"` reads the `wisprflow.meetings.list` snapshot: it answers up to
   50 recent meeting titles, newest first, for a view; it takes only `source`, `list` and `account`.
 - `tools.wisprflow.calendar_agenda` reads the `wisprflow.calendar` snapshot: it answers the next 24 hours of upcoming
   meetings on one account's calendar as the contract's `agenda` output, soonest first: each event's id, title, start,
   end, place, calendar, join link and calendar link. Its only inputs are `source` `wisprflow` and `account`. Times are
-  UTC; show them in the person's local zone. An event whose title, place, calendar or link holds a secret is left out
-  for good.
+  UTC; convert them with the viewer's own time zone, including daylight-saving boundaries, before showing local time.
+  An event whose title, place, calendar or link holds a secret is left out for good.
 - `tools.wisprflow.folders_list` reads the `wisprflow.folders` snapshot: it answers the folders the person owns or
   joined as the contract's `list` output, with id, name and a bounded owner/sharing note, own first.
   `tools.wisprflow.series_list` reads the `wisprflow.series` snapshot: it answers their folder series rules as the same

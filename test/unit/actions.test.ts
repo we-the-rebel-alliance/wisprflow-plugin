@@ -43,7 +43,8 @@ function providerState(fake: ReturnType<typeof fakeHost>): string {
         .sort((left, right) => left.id.localeCompare(right.id)),
     ]),
   )
-  return JSON.stringify({ memberships, rules })
+  const notes = Object.fromEntries(Object.entries(fake.state.notes).map(([alias, held]) => [alias, Object.fromEntries([...held.entries()].sort())]))
+  return JSON.stringify({ memberships, rules, notes })
 }
 
 /** A call context with a bus that records every nudge, and the events it recorded. */
@@ -1031,6 +1032,33 @@ test("the shared-folder caution is in the change list where a write reaches othe
     const { plan } = await preview(runtime, method, input)
     assert.match(plan.changes.join(" "), /shared|everyone|anyone/i, `${method} says who is reached`)
   }
+})
+
+test("notes appends and edits change the independent notes store, and a repeat append is a no-op", async () => {
+  const fake = fakeHost()
+  const runtime = runtimeFor(fake)
+  const seed = fake.state.notes.work?.get("w-01") ?? ""
+  assert.match(seed, /Kickoff/)
+  const appendText = "## Prep\n\nSynthetic follow-up."
+  const first = await preview(runtime, "plan_notes_append", { meeting_id: "w-01", text: appendText })
+  assert.equal(fake.state.notes.work?.get("w-01"), seed, "the preview writes nothing to the notes store")
+  const firstCommit = await commit(runtime, "commit_notes_append", first.plan)
+  assert.equal(firstCommit.output["already_present"], undefined)
+  const once = fake.state.notes.work?.get("w-01") ?? ""
+  assert.equal(once.split(appendText).length - 1, 1, "the passage appears once")
+  const repeat = await preview(runtime, "plan_notes_append", { meeting_id: "w-01", text: appendText })
+  const repeatCommit = await commit(runtime, "commit_notes_append", repeat.plan)
+  assert.equal(repeatCommit.output["already_present"], true)
+  assert.equal(fake.state.notes.work?.get("w-01"), once, "a repeated append changes no notes state")
+  const secondText = "## Next\n\nA deliberately new append."
+  const second = await preview(runtime, "plan_notes_append", { meeting_id: "w-01", text: secondText })
+  await commit(runtime, "commit_notes_append", second.plan)
+  const twice = fake.state.notes.work?.get("w-01") ?? ""
+  assert.equal(twice.split(appendText).length - 1, 1, "the first passage stays once")
+  assert.equal(twice.split(secondText).length - 1, 1, "the deliberate new append is a separate passage")
+  const edit = await preview(runtime, "plan_notes_edit", { meeting_id: "w-01", old_text: "Kickoff", new_text: "Kickoff, renamed" })
+  await commit(runtime, "commit_notes_edit", edit.plan)
+  assert.match(fake.state.notes.work?.get("w-01") ?? "", /^Kickoff, renamed notes\./)
 })
 
 test("an approved note edit commits only its own tool, while a shared-folder filing is notify and refused when declined", async () => {

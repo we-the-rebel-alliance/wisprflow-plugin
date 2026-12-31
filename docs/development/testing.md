@@ -71,9 +71,21 @@ names an OpenCode release other than the exact supported `2.6.7`, or a skill fai
 and two alternate synthetic host brands, requested versus verified scopes, and wrong-account or wrong-provider evidence
 that must fail closed. The production sidecar keeps neutral provider copy and no invented scope dictionary.
 
-The synthetic provider in `test/support/handlers.ts` is stateful for folders and series rules: `test/unit/undo.test.ts`
-proves adding then removing a meeting restores membership, while series add and remove cannot restore the previous
-rule. `test/unit/folders.test.ts` proves missing booleans, owner, stable recipient ids, complete canonical shared
+The synthetic provider in `test/support/handlers.ts` is stateful for folders, series rules and a separate meeting notes
+store: `test/unit/undo.test.ts` proves adding then removing a meeting restores membership, while series add and remove
+cannot restore the previous rule. Notes appends and edits change only that independent store, a repeated append returns
+`already_present: true` without a second passage, and an ambiguous write leaves the provider effect and a spent plan
+that stays spent after the journal reopens. `test/unit/meetings.test.ts` proves synthetic meetings at a local-day
+boundary and a daylight-saving change keep their UTC instants, meeting links, summary wording and `transcript` flags
+apart from transcript and private-note wording. Its fixed `America/New_York` worked example maps the emitted UTC
+instants to local times; the plugin itself emits UTC, and that example is not a plugin answer formatter.
+`test/host/notes.test.ts` drives those routes, the declined notes edit, the applied-then-lost append and the registered
+shipped skill guidance through the built bundle in the embedded OpenCode 2.6.7 host using the plugin's default one
+argument setup, default contract registration and default durable journal under temporary `XDG_DATA_HOME`.
+`test/pack/routes.test.ts` does the same through the packed tarball installed and loaded in that host, and proves the
+packed skills carry the same guidance. Those suites run against OpenCode 2.6.7 and the package build on this branch,
+using only synthetic text and sanitised counts, and map the v0.0.16 recording's 19 unproven assertions below.
+`test/unit/folders.test.ts` proves missing booleans, owner, stable recipient ids, complete canonical shared
 audience, rule scope or `starts_from` are refused rather than defaulted or truncated, including long labels, duplicate
 identities, duplicate display names and name-only entries. `test/unit/actions.test.ts` proves previews refuse
 unavailable or malformed folder metadata instead of inventing private targets, disclose exact text/folder target and
@@ -89,6 +101,58 @@ proves the folder, Scratchpad and series list snapshots, their secret screening,
 bounds. `test/pack/skills.test.ts` packs the tarball offline and proves both
 skills are in it and parse;
 the host pack test also reads the registered skills.
+
+## Grounded presentation example for #74
+
+The traceable synthetic fixtures are `BOUNDARY_MEETINGS` in `test/support/fake.ts`: they flow through
+`src/provider/meetings.ts` `events_list` into `test/unit/meetings.test.ts` and both fixed-clock host and packed route
+suites (`test/host/notes.test.ts` and `test/pack/routes.test.ts`). In the fixed viewer zone `America/New_York` the
+emitted event facts are:
+
+| Meeting id | Event `occurred_at` (UTC) | Worked local result | Event `url` | Event `text` (summary only) | Event `labels` |
+|---|---|---|---|---|---|
+| `boundary-before` | `2026-11-01T05:30:00.000Z` | 2026-11-01 01:30 EDT | `https://notes.wisprflow.ai/shared/boundary-before` | `Summary wording before the clock change.` | `["transcript"]` |
+| `boundary-after` | `2026-11-01T06:30:00.000Z` | 2026-11-01 01:30 EST | `https://notes.wisprflow.ai/shared/boundary-after` | `Summary wording after the clock change.` | `["transcript"]` |
+| `boundary-local-day` | `2026-11-02T03:30:00.000Z` | 2026-11-01 22:30 EST | `https://notes.wisprflow.ai/shared/boundary-local-day` | `Summary wording at the local day boundary.` | `[]` |
+
+Machine checks verify the emitted UTC instant, meeting link, summary text and `transcript` flag, and that the
+registered skills contain the viewer-zone, daylight-saving, link and summary-versus-transcript guidance. They do not
+verify a model answer. The remaining human check is to use the shipped skills in the fixed viewer zone and confirm
+that an answer shows the local times above with their daylight-saving offsets and local date, keeps each share link,
+calls summary wording a summary, and quotes verbatim transcript only from the vendor `get_meeting` tool with
+`view_transcript: {}`. The synthetic direct transcript-only quote for `boundary-before` is
+`Exact transcript wording before the clock change.` and must not be replaced by its summary
+`Summary wording before the clock change.` The vendor pass-through tools are not proxied by this plugin, so that quote
+selection and live transcript retrieval remain human checks with no live provider data.
+
+## Remaining #74 assertions mapped by package version
+
+The v0.0.16 conformance recording reported 19 unproven assertions without a trusted synthetic provider fixture:
+`T1.synthetic-fixture` x 1, `T1.cursor-persistence` x 1, `T1.replay-safe` x 8 and `T1.rpc-confirmation` x 9. The CLI
+`plugin-kit check` still reports the same 19 warnings because it runs without that fixture and its synthetic host does
+not model this plugin's MCP server status and credential connection shape. Actual plugin routes cover them as follows:
+
+| v0.0.16 assertion | Method | Machine evidence | Status |
+|---|---|---|---|
+| `T1.synthetic-fixture` x 1 | plugin provider dependency | `test/support/opencode-host.ts` uses the real embedded OpenCode 2.6.7 host with the isolated synthetic vendor; `test/host/notes.test.ts` and `test/pack/routes.test.ts` use the default packed registration path | CLI warning remains without a trusted synthetic provider fixture |
+| `T1.cursor-persistence` x 1 | `events_list` | `test/host/notes.test.ts` continues a cursor in a fresh host; `test/pack/routes.test.ts` does the same through the installed tarball; `test/unit/meetings.test.ts` covers cursor continuation cases | Covered on built and packed routes; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_notes_append` | `test/unit/act.test.ts` commits every write once and replays a completed plan to its recorded answer without a second write; its uncertain append refuses replay with `PLAN_USED`; `test/host/notes.test.ts` and `test/pack/routes.test.ts` prove an applied-then-lost append stays spent across restart while a new append is separate | Covered on act, built host and packed routes; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_notes_edit` | `test/unit/act.test.ts` commits every write once and replays a completed plan to its recorded answer without a second write; `test/unit/actions.test.ts` edits the independent notes store; the built host declines a valid plan; `test/pack/routes.test.ts` commits once, replays the same recorded answer with one edit call and one `changed` event, and separately declines a valid plan | Covered on act, built host and packed routes; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_folder_create` | `test/unit/act.test.ts` commits every write once, replays its recorded answer and refuses a plan for another account | Covered on act; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_folder_rename` | `test/unit/act.test.ts` commits every write once, replays its recorded answer and refuses a plan for another account | Covered on act; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_folder_add_meeting` | `test/unit/act.test.ts` commits every write once and replays without a second write; its ambiguous test keeps the plan spent; `test/unit/undo.test.ts` proves membership and undo | Covered on act and unit state tests; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_folder_remove_meeting` | `test/unit/act.test.ts` commits every write once and replays without a second write; `test/unit/undo.test.ts` proves removal and restoration | Covered on act and unit state tests; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_folder_add_series` | `test/unit/act.test.ts` commits every write once and replays without a second write; `test/unit/undo.test.ts` proves a re-add creates a new rule | Covered on act and unit state tests; CLI warning remains |
+| `T1.replay-safe` x 1 | `commit_folder_remove_series` | `test/unit/act.test.ts` commits every write once and replays without a second write; `test/unit/undo.test.ts` proves removal is irreversible | Covered on act and unit state tests; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `accounts_remove` | `test/unit/act.test.ts` declines the permission ask, refuses with `PERMISSION_DENIED` and proves the handler did not run; `test/unit/manifest.test.ts` proves generated access rules | Covered on act route; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_notes_append` | `test/unit/act.test.ts` loops every commit with a declined ask proving zero provider calls and no `changed` event; `test/unit/manifest.test.ts` proves allow, ask and deny rules | Covered on act; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_notes_edit` | `test/unit/act.test.ts` loops every commit with a declined ask; `test/host/notes.test.ts` and `test/pack/routes.test.ts` reject the real host ask with zero writes, unchanged notes and no `changed` event | Covered on act, built host and packed routes; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_folder_create` | `test/unit/act.test.ts` loops every commit with a declined ask and separately proves the unhosted permission assertion; `test/unit/manifest.test.ts` proves access rules | Covered on act; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_folder_rename` | `test/unit/act.test.ts` loops every commit with a declined ask proving zero provider calls and no `changed` event; `test/unit/manifest.test.ts` proves access rules | Covered on act; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_folder_add_meeting` | `test/unit/act.test.ts` loops every commit with a declined ask proving zero provider calls and no `changed` event; `test/unit/manifest.test.ts` proves access rules | Covered on act; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_folder_remove_meeting` | `test/unit/act.test.ts` loops every commit with a declined ask proving zero provider calls and no `changed` event; `test/unit/manifest.test.ts` proves access rules | Covered on act; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_folder_add_series` | `test/unit/act.test.ts` loops every commit with a declined ask proving zero provider calls and no `changed` event; `test/unit/manifest.test.ts` proves access rules | Covered on act; CLI warning remains |
+| `T1.rpc-confirmation` x 1 | `commit_folder_remove_series` | `test/unit/act.test.ts` loops every commit with a declined ask proving zero provider calls and no `changed` event; `test/unit/manifest.test.ts` proves access rules | Covered on act; CLI warning remains |
 
 ## The shared test host
 
