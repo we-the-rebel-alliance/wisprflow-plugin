@@ -3,13 +3,16 @@
  *
  * This public package entry (`@we-the-rebel-alliance/wisprflow-plugin/answer`) takes one `events_list` meeting, an
  * explicit viewer IANA time zone and an optional exact `view_transcript` source. It renders a plain-text answer with
- * the local date, local clock, UTC offset, daylight-saving state, the meeting's share link, the provider summary
- * labelled as a summary, and exact `view_transcript` text only when that source matches the same meeting and account.
+ * the local date, local clock, UTC offset, the meeting's share link, the provider summary labelled as a summary, and
+ * exact `view_transcript` text only when that source matches the same meeting and account.
  *
- * It is a pure function: no network, file, environment, logging, credential, timer or global write. It does not use
- * `Intl`, so a Code Mode host without `Intl` can run it. All meeting, summary and transcript strings are untrusted data
- * and are only copied as literal output; nothing in them is interpreted or acted on.
+ * The local runtime's Node Intl/ICU tzdb is the time-zone oracle: no static IANA table is embedded, and a runtime
+ * without Intl.DateTimeFormat or its time-zone data returns an explicit unavailable result. It is a pure function: no
+ * network, file, environment, logging, credential, timer or global write. All meeting, summary and transcript strings
+ * are screened with the plugin's existing secret guard and unsafe controls are refused; accepted text is JSON-quoted
+ * in the rendered answer so labels cannot be forged, while structured fields preserve the exact text.
  */
+import { secretKinds } from "@we-the-rebel-alliance/plugin-contract/events"
 
 /** One UTC instant parsed from the provider's event `occurred_at` string. */
 interface UtcInstant {
@@ -19,11 +22,14 @@ interface UtcInstant {
 
 /** Input meeting event, shaped like one event from this plugin's `events_list` page. */
 interface MeetingEventInput {
+  readonly source?: unknown
   readonly account?: unknown
   readonly external_id?: unknown
+  readonly kind?: unknown
   readonly occurred_at?: unknown
   readonly title?: unknown
   readonly text?: unknown
+  readonly sections?: unknown
   readonly url?: unknown
   readonly labels?: unknown
   readonly ids?: unknown
@@ -75,20 +81,19 @@ interface MeetingAnswer {
   readonly localDate: string
   readonly localTime: string
   readonly utcOffset: string
-  readonly utcOffsetMinutes: number
-  readonly dstOffset: string | null
-  readonly isDst: boolean
   readonly shareLink: string | null
   readonly summary: { readonly kind: "summary"; readonly text: string }
   readonly transcript: TranscriptAnswer
 }
+
+type ErrorCode = "INVALID_TIME_ZONE" | "TIME_ZONE_UNAVAILABLE" | "INVALID_UTC_TIMESTAMP" | "INVALID_EVENT" | "UNSAFE_INPUT"
 
 type FormatMeetingAnswerResult =
   | { readonly ok: true; readonly answer: MeetingAnswer }
   | {
       readonly ok: false
       readonly error: {
-        readonly code: "INVALID_TIME_ZONE" | "INVALID_UTC_TIMESTAMP" | "INVALID_EVENT"
+        readonly code: ErrorCode
         readonly what: string
         readonly next: string
       }
@@ -100,6 +105,7 @@ const DAY = 86_400_000
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const pad2 = (value: number) => String(value).padStart(2, "0")
+const pad3 = (value: number) => String(value).padStart(3, "0")
 const floorDiv = (value: number, divisor: number) => Math.floor(value / divisor)
 
 /** Days since 1970-01-01 for a proleptic Gregorian date (month 1 to 12). */
@@ -130,33 +136,16 @@ function civilFromDays(days: number): { readonly year: number; readonly month: n
 const utcMs = (year: number, month: number, day: number, hour: number, minute: number, second = 0, millisecond = 0): number =>
   daysFromCivil(year, month, day) * DAY + (hour * HOUR + minute * MINUTE + second * 1_000 + millisecond)
 
-const localWallAsUtcMs = (year: number, month: number, day: number, hour: number, minute: number): number =>
-  daysFromCivil(year, month, day) * DAY + hour * HOUR + minute * MINUTE
-
-/** 0 is Sunday. */
-const weekday = (days: number): number => ((days + 4) % 7 + 7) % 7
-
 function validDate(year: number, month: number, day: number): boolean {
   if (month < 1 || month > 12 || day < 1 || day > 31) return false
   const roundTrip = civilFromDays(daysFromCivil(year, month, day))
   return roundTrip.year === year && roundTrip.month === month && roundTrip.day === day
 }
 
-function nthWeekday(year: number, month: number, wantedWeekday: number, ordinal: number): number {
-  const first = daysFromCivil(year, month, 1)
-  return 1 + ((wantedWeekday - weekday(first) + 7) % 7) + 7 * (ordinal - 1)
-}
-
-function lastWeekday(year: number, month: number, wantedWeekday: number): number {
-  const last = daysFromCivil(year, month + 1, 1) - 1
-  const lastDay = civilFromDays(last).day
-  return lastDay - ((weekday(last) - wantedWeekday + 7) % 7)
-}
-
 const ISO_UTC = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?Z$/
 
 function parseUtc(value: unknown): UtcInstant | undefined {
-  if (typeof value !== "string") return undefined
+  if (typeof value !== "string" || value.length > 64) return undefined
   const match = ISO_UTC.exec(value)
   if (match === null) return undefined
   const year = Number(match[1])
@@ -170,237 +159,94 @@ function parseUtc(value: unknown): UtcInstant | undefined {
   return { text: value, ms: utcMs(year, month, day, hour, minute, second, millisecond) }
 }
 
-type ZoneRule = "fixed" | "us" | "eu" | "au" | "nz"
-
-interface ZoneSpec {
-  readonly rule: ZoneRule
-  readonly standardMinutes: number
-  readonly daylightMinutes: number
-}
-
-const fixed = (standardMinutes: number): ZoneSpec => ({ rule: "fixed", standardMinutes, daylightMinutes: standardMinutes })
-const us = (standardMinutes: number): ZoneSpec => ({ rule: "us", standardMinutes, daylightMinutes: standardMinutes + 60 })
-const eu = (standardMinutes: number): ZoneSpec => ({ rule: "eu", standardMinutes, daylightMinutes: standardMinutes + 60 })
-const au = (standardMinutes: number): ZoneSpec => ({ rule: "au", standardMinutes, daylightMinutes: standardMinutes + 60 })
-const nz = (): ZoneSpec => ({ rule: "nz", standardMinutes: 720, daylightMinutes: 780 })
-
-const ZONES = new Map<string, ZoneSpec>([
-  ["UTC", fixed(0)],
-  ["Etc/UTC", fixed(0)],
-  ["Etc/GMT", fixed(0)],
-  ["GMT", fixed(0)],
-  ["Zulu", fixed(0)],
-  ["America/New_York", us(-300)],
-  ["America/Detroit", us(-300)],
-  ["America/Toronto", us(-300)],
-  ["America/Chicago", us(-360)],
-  ["America/Winnipeg", us(-360)],
-  ["America/Denver", us(-420)],
-  ["America/Boise", us(-420)],
-  ["America/Edmonton", us(-420)],
-  ["America/Los_Angeles", us(-480)],
-  ["America/Vancouver", us(-480)],
-  ["America/Anchorage", us(-540)],
-  ["America/Juneau", us(-540)],
-  ["America/Halifax", us(-240)],
-  ["America/Glace_Bay", us(-240)],
-  ["America/Phoenix", fixed(-420)],
-  ["America/Regina", fixed(-360)],
-  ["America/Mexico_City", fixed(-360)],
-  ["America/Cancun", fixed(-300)],
-  ["America/Bogota", fixed(-300)],
-  ["America/Lima", fixed(-300)],
-  ["America/Guayaquil", fixed(-300)],
-  ["America/Panama", fixed(-300)],
-  ["America/Caracas", fixed(-240)],
-  ["America/La_Paz", fixed(-240)],
-  ["America/Puerto_Rico", fixed(-240)],
-  ["America/Argentina/Buenos_Aires", fixed(-180)],
-  ["America/Montevideo", fixed(-180)],
-  ["America/Sao_Paulo", fixed(-180)],
-  ["America/Manaus", fixed(-240)],
-  ["America/Costa_Rica", fixed(-360)],
-  ["America/Guatemala", fixed(-360)],
-  ["Pacific/Honolulu", fixed(-600)],
-  ["Europe/London", eu(0)],
-  ["Europe/Dublin", eu(0)],
-  ["Europe/Lisbon", eu(0)],
-  ["Europe/Paris", eu(60)],
-  ["Europe/Berlin", eu(60)],
-  ["Europe/Madrid", eu(60)],
-  ["Europe/Rome", eu(60)],
-  ["Europe/Amsterdam", eu(60)],
-  ["Europe/Brussels", eu(60)],
-  ["Europe/Vienna", eu(60)],
-  ["Europe/Prague", eu(60)],
-  ["Europe/Warsaw", eu(60)],
-  ["Europe/Stockholm", eu(60)],
-  ["Europe/Oslo", eu(60)],
-  ["Europe/Copenhagen", eu(60)],
-  ["Europe/Zurich", eu(60)],
-  ["Europe/Budapest", eu(60)],
-  ["Europe/Belgrade", eu(60)],
-  ["Europe/Zagreb", eu(60)],
-  ["Europe/Bucharest", eu(120)],
-  ["Europe/Athens", eu(120)],
-  ["Europe/Helsinki", eu(120)],
-  ["Europe/Riga", eu(120)],
-  ["Europe/Tallinn", eu(120)],
-  ["Europe/Vilnius", eu(120)],
-  ["Europe/Kyiv", eu(120)],
-  ["Europe/Sofia", eu(120)],
-  ["Europe/Istanbul", fixed(180)],
-  ["Europe/Moscow", fixed(180)],
-  ["Europe/Minsk", fixed(180)],
-  ["Asia/Tokyo", fixed(540)],
-  ["Asia/Seoul", fixed(540)],
-  ["Asia/Shanghai", fixed(480)],
-  ["Asia/Hong_Kong", fixed(480)],
-  ["Asia/Singapore", fixed(480)],
-  ["Asia/Taipei", fixed(480)],
-  ["Asia/Manila", fixed(480)],
-  ["Asia/Kuala_Lumpur", fixed(480)],
-  ["Asia/Bangkok", fixed(420)],
-  ["Asia/Jakarta", fixed(420)],
-  ["Asia/Ho_Chi_Minh", fixed(420)],
-  ["Asia/Kolkata", fixed(330)],
-  ["Asia/Calcutta", fixed(330)],
-  ["Asia/Colombo", fixed(330)],
-  ["Asia/Dhaka", fixed(360)],
-  ["Asia/Karachi", fixed(300)],
-  ["Asia/Kabul", fixed(270)],
-  ["Asia/Kathmandu", fixed(345)],
-  ["Asia/Dubai", fixed(240)],
-  ["Asia/Muscat", fixed(240)],
-  ["Asia/Baku", fixed(240)],
-  ["Asia/Tbilisi", fixed(240)],
-  ["Asia/Yerevan", fixed(240)],
-  ["Asia/Riyadh", fixed(180)],
-  ["Asia/Qatar", fixed(180)],
-  ["Asia/Kuwait", fixed(180)],
-  ["Asia/Baghdad", fixed(180)],
-  ["Asia/Tehran", fixed(210)],
-  ["Asia/Almaty", fixed(300)],
-  ["Asia/Tashkent", fixed(300)],
-  ["Africa/Johannesburg", fixed(120)],
-  ["Africa/Lagos", fixed(60)],
-  ["Africa/Nairobi", fixed(180)],
-  ["Africa/Accra", fixed(0)],
-  ["Africa/Algiers", fixed(60)],
-  ["Africa/Tunis", fixed(60)],
-  ["Africa/Addis_Ababa", fixed(180)],
-  ["Africa/Dar_es_Salaam", fixed(180)],
-  ["Africa/Kampala", fixed(180)],
-  ["Australia/Sydney", au(600)],
-  ["Australia/Melbourne", au(600)],
-  ["Australia/Canberra", au(600)],
-  ["Australia/Hobart", au(600)],
-  ["Australia/Adelaide", au(570)],
-  ["Australia/Brisbane", fixed(600)],
-  ["Australia/Perth", fixed(480)],
-  ["Australia/Darwin", fixed(570)],
-  ["Pacific/Auckland", nz()],
-  ["Pacific/Fiji", fixed(720)],
-  ["Pacific/Tongatapu", fixed(780)],
-  ["Pacific/Apia", fixed(780)],
-  ["Pacific/Guam", fixed(600)],
-  ["Pacific/Port_Moresby", fixed(600)],
-  ["Pacific/Noumea", fixed(660)],
-])
-
-interface Transition {
-  readonly at: number
-  readonly offsetMinutes: number
-  readonly isDst: boolean
-}
-
-function transitionsForYear(spec: ZoneSpec, year: number): readonly Transition[] {
-  if (spec.rule === "fixed") return []
-  if (spec.rule === "us") {
-    const startDay = nthWeekday(year, 3, 0, 2)
-    const endDay = nthWeekday(year, 11, 0, 1)
-    return [
-      {
-        at: localWallAsUtcMs(year, 3, startDay, 2, 0) - spec.standardMinutes * MINUTE,
-        offsetMinutes: spec.daylightMinutes,
-        isDst: true,
-      },
-      {
-        at: localWallAsUtcMs(year, 11, endDay, 2, 0) - spec.daylightMinutes * MINUTE,
-        offsetMinutes: spec.standardMinutes,
-        isDst: false,
-      },
-    ]
+function hasUnsafeControl(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0
+    if (code === 0x09 || code === 0x0a || code === 0x0d) continue
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) return true
   }
-  if (spec.rule === "eu") {
-    const startDay = lastWeekday(year, 3, 0)
-    const endDay = lastWeekday(year, 10, 0)
-    return [
-      { at: utcMs(year, 3, startDay, 1, 0), offsetMinutes: spec.daylightMinutes, isDst: true },
-      { at: utcMs(year, 10, endDay, 1, 0), offsetMinutes: spec.standardMinutes, isDst: false },
-    ]
-  }
-  if (spec.rule === "au") {
-    const endDay = nthWeekday(year, 4, 0, 1)
-    const startDay = nthWeekday(year, 10, 0, 1)
-    return [
-      {
-        at: localWallAsUtcMs(year, 4, endDay, 3, 0) - spec.daylightMinutes * MINUTE,
-        offsetMinutes: spec.standardMinutes,
-        isDst: false,
-      },
-      {
-        at: localWallAsUtcMs(year, 10, startDay, 2, 0) - spec.standardMinutes * MINUTE,
-        offsetMinutes: spec.daylightMinutes,
-        isDst: true,
-      },
-    ]
-  }
-  const endDay = nthWeekday(year, 4, 0, 1)
-  const startDay = lastWeekday(year, 9, 0)
-  return [
-    {
-      at: localWallAsUtcMs(year, 4, endDay, 3, 0) - spec.daylightMinutes * MINUTE,
-      offsetMinutes: spec.standardMinutes,
-      isDst: false,
-    },
-    {
-      at: localWallAsUtcMs(year, 9, startDay, 2, 0) - spec.standardMinutes * MINUTE,
-      offsetMinutes: spec.daylightMinutes,
-      isDst: true,
-    },
-  ]
+  return false
 }
 
-function offsetAt(spec: ZoneSpec, instantMs: number): { readonly offsetMinutes: number; readonly isDst: boolean } {
-  if (spec.rule === "fixed") return { offsetMinutes: spec.standardMinutes, isDst: false }
-  const year = civilFromDays(floorDiv(instantMs, DAY)).year
-  const transitions = [year - 1, year, year + 1].flatMap((entry) => transitionsForYear(spec, entry)).sort((left, right) => left.at - right.at)
-  let chosen: Transition | undefined
-  for (const transition of transitions) {
-    if (transition.at <= instantMs) chosen = transition
+/** Unsafe text is refused before it can be rendered or copied into an error. */
+function unsafeText(value: string): boolean {
+  return secretKinds(value).length > 0 || hasUnsafeControl(value)
+}
+
+function safeReference(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string" || value.length === 0 || value.length > max) return undefined
+  if (/\s|\p{Cc}/u.test(value) || unsafeText(value)) return undefined
+  return value
+}
+
+interface LocalZoneResult {
+  readonly localDate: string
+  readonly localTime: string
+  readonly utcOffset: string
+}
+
+function localZone(instant: UtcInstant, viewerTimeZone: string): LocalZoneResult | "TIME_ZONE_UNAVAILABLE" | "INVALID_TIME_ZONE" {
+  const intl = (globalThis as { readonly Intl?: { readonly DateTimeFormat?: unknown } }).Intl
+  const DateTimeFormat = intl?.DateTimeFormat
+  if (typeof DateTimeFormat !== "function") return "TIME_ZONE_UNAVAILABLE"
+  let formatter: Intl.DateTimeFormat
+  try {
+    formatter = new (DateTimeFormat as typeof Intl.DateTimeFormat)("en-US", {
+      timeZone: viewerTimeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "longOffset",
+    })
+  } catch {
+    return "INVALID_TIME_ZONE"
   }
-  return chosen === undefined
-    ? { offsetMinutes: spec.standardMinutes, isDst: false }
-    : { offsetMinutes: chosen.offsetMinutes, isDst: chosen.isDst }
-}
-
-function offsetLabel(offsetMinutes: number): string {
-  const sign = offsetMinutes >= 0 ? "+" : "-"
-  const absolute = Math.abs(offsetMinutes)
-  return `UTC${sign}${pad2(floorDiv(absolute, 60))}:${pad2(absolute % 60)}`
-}
-
-function localParts(instantMs: number, offsetMinutes: number): { readonly date: string; readonly time: string } {
-  const localMs = instantMs + offsetMinutes * MINUTE
-  const days = floorDiv(localMs, DAY)
-  const millisecondsInDay = localMs - days * DAY
-  const date = civilFromDays(days)
-  const hour = floorDiv(millisecondsInDay, HOUR)
-  const minute = floorDiv(millisecondsInDay % HOUR, MINUTE)
-  const second = floorDiv(millisecondsInDay % MINUTE, 1_000)
-  const time = second === 0 ? `${pad2(hour)}:${pad2(minute)}` : `${pad2(hour)}:${pad2(minute)}:${pad2(second)}`
-  return { date: `${date.year}-${pad2(date.month)}-${pad2(date.day)}`, time }
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = formatter.formatToParts(new Date(instant.ms))
+  } catch {
+    return "INVALID_TIME_ZONE"
+  }
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((entry) => entry.type === type)?.value ?? ""
+  const year = Number(part("year"))
+  const month = Number(part("month"))
+  const day = Number(part("day"))
+  const hour = Number(part("hour"))
+  const minute = Number(part("minute"))
+  const second = Number(part("second"))
+  const zoneName = part("timeZoneName")
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    !Number.isInteger(hour) ||
+    !Number.isInteger(minute) ||
+    !Number.isInteger(second) ||
+    zoneName === ""
+  ) {
+    return "INVALID_TIME_ZONE"
+  }
+  const offsetMatch = /^(?:GMT|UTC)(?:([+-])(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(zoneName)
+  if (offsetMatch === null) return "INVALID_TIME_ZONE"
+  const offsetSign = offsetMatch[1] === "-" ? "-" : "+"
+  const offsetHours = offsetMatch[2] ?? "00"
+  const offsetMinutes = offsetMatch[3] ?? "00"
+  const offsetSeconds = offsetMatch[4] === undefined || offsetMatch[4] === "00" ? "" : `:${offsetMatch[4]}`
+  const utcOffset = `UTC${offsetSign}${offsetHours}:${offsetMinutes}${offsetSeconds}`
+  const millisecond = ((instant.ms % 1_000) + 1_000) % 1_000
+  const localTime =
+    `${pad2(hour)}:${pad2(minute)}` +
+    (second !== 0 || millisecond !== 0 ? `:${pad2(second)}` : "") +
+    (millisecond !== 0 ? `.${pad3(millisecond)}` : "")
+  return {
+    localDate: `${String(year).padStart(4, "0")}-${pad2(month)}-${pad2(day)}`,
+    localTime,
+    utcOffset,
+  }
 }
 
 function transcriptAnswer(account: string, meetingId: string, raw: TranscriptInput | null | undefined): TranscriptAnswer {
@@ -419,91 +265,139 @@ const TRANSCRIPT_REASON_TEXT: Readonly<Record<TranscriptUnavailableReason, strin
   invalid_view_transcript: "the supplied view_transcript text is invalid or empty",
 }
 
-const safeValue = (value: unknown, max = 120): string => {
-  const text = typeof value === "string" ? value : String(value)
-  const clean = text.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim()
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`
-}
+const failure = (code: ErrorCode, what: string, next: string): FormatMeetingAnswerResult => ({ ok: false, error: { code, what, next } })
 
-const failure = (
-  code: "INVALID_TIME_ZONE" | "INVALID_UTC_TIMESTAMP" | "INVALID_EVENT",
-  what: string,
-  next: string,
-): FormatMeetingAnswerResult => ({ ok: false, error: { code, what, next } })
-
-/** Render one meeting answer locally, or return an explicit refusal for an invalid zone, timestamp or event. */
+/** Render one meeting answer locally, or return an explicit refusal for an invalid zone, timestamp, event or unsafe input. */
 export function formatMeetingAnswer(input: MeetingAnswerInput): FormatMeetingAnswerResult {
-  if (!record(input)) return failure("INVALID_EVENT", "the formatter input is not an object", "Pass an event, an explicit viewer IANA time zone and an optional view_transcript source.")
-  if (typeof input.viewerTimeZone !== "string" || !ZONES.has(input.viewerTimeZone)) {
-    const named = typeof input.viewerTimeZone === "string" ? input.viewerTimeZone : safeValue(input.viewerTimeZone)
-    return failure(
-      "INVALID_TIME_ZONE",
-      `the viewer time zone ${JSON.stringify(safeValue(named, 80))} is not a supported IANA time zone`,
-      "Pass an explicit IANA time zone this package documents, such as America/New_York.",
-    )
-  }
-  const event = input.event
-  if (!record(event)) return failure("INVALID_EVENT", "the meeting event is not an object", "Pass one event from events_list.")
-  const account = event.account
-  if (typeof account !== "string" || account.trim() === "") {
-    return failure("INVALID_EVENT", "the meeting event has no account alias", "Pass one event from events_list with its resolved account alias.")
-  }
-  const meetingId = event.external_id
-  if (typeof meetingId !== "string" || meetingId.trim() === "") {
-    return failure("INVALID_EVENT", "the meeting event has no meeting id", "Pass one event from events_list.")
-  }
-  if (record(event.ids) && typeof event.ids.meetingId === "string" && event.ids.meetingId !== meetingId) {
-    return failure("INVALID_EVENT", "the meeting event's ids.meetingId conflicts with its external_id", "Pass the unmodified event from events_list.")
-  }
-  if (typeof event.title !== "string" || typeof event.text !== "string") {
-    return failure("INVALID_EVENT", "the meeting event has no string title or summary text", "Pass the unmodified event from events_list.")
-  }
-  const instant = parseUtc(event.occurred_at)
-  if (instant === undefined) {
-    return failure("INVALID_UTC_TIMESTAMP", "the meeting event's occurred_at is not a valid UTC timestamp", "Pass the unmodified event from events_list with its occurred_at timestamp.")
-  }
-  const zone = input.viewerTimeZone
-  const spec = ZONES.get(zone)
-  if (spec === undefined) return failure("INVALID_TIME_ZONE", "the viewer time zone is not supported", "Pass a documented IANA time zone.")
-  const offset = offsetAt(spec, instant.ms)
-  const local = localParts(instant.ms, offset.offsetMinutes)
-  const offsetText = offsetLabel(offset.offsetMinutes)
-  const transcript = transcriptAnswer(account, meetingId, input.transcript)
-  const shareLink = typeof event.url === "string" && event.url.trim() !== "" ? event.url : null
-  const title = event.title === "" ? "(untitled)" : event.title
-  const lines = [
-    `Meeting: ${title} (${meetingId})`,
-    `Account: ${account}`,
-    `UTC: ${instant.text}`,
-    `Viewer time zone: ${zone}`,
-    `Local date: ${local.date}`,
-    `Local time: ${local.time}`,
-    `UTC offset: ${offsetText}`,
-    `DST: ${offset.isDst ? `yes (daylight saving time, UTC offset ${offsetText})` : `no (standard time, UTC offset ${offsetText})`}`,
-    `Share link: ${shareLink ?? "unavailable (the meeting event has no share link)"}`,
-    `Summary (not a transcript): ${event.text}`,
-    transcript.status === "available"
-      ? `Transcript (view_transcript): ${transcript.text}`
-      : `Transcript: unavailable (${transcript.reason}: ${TRANSCRIPT_REASON_TEXT[transcript.reason]})`,
-  ]
-  return {
-    ok: true,
-    answer: {
-      text: lines.join("\n"),
-      account,
-      meetingId,
-      title,
-      occurredAtUtc: instant.text,
-      viewerTimeZone: zone,
-      localDate: local.date,
-      localTime: local.time,
-      utcOffset: offsetText,
-      utcOffsetMinutes: offset.offsetMinutes,
-      dstOffset: offset.isDst ? offsetText : null,
-      isDst: offset.isDst,
-      shareLink,
-      summary: { kind: "summary", text: event.text },
-      transcript,
-    },
+  try {
+    if (!record(input)) return failure("INVALID_EVENT", "the formatter input is not an object", "Pass an event, an explicit viewer IANA time zone and an optional view_transcript source.")
+    const event = input.event
+    if (!record(event)) return failure("INVALID_EVENT", "the meeting event is not an object", "Pass one event from events_list.")
+    if (event.source !== "wisprflow" || event.kind !== "meeting") {
+      return failure("INVALID_EVENT", "the event is not a wisprflow meeting event", "Pass one unmodified meeting event from events_list.")
+    }
+    if ((typeof event.account === "string" && unsafeText(event.account)) || (typeof event.external_id === "string" && unsafeText(event.external_id))) {
+      return failure("UNSAFE_INPUT", "the meeting event identity contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+    }
+    if (record(event.ids) && typeof event.ids.meetingId === "string" && unsafeText(event.ids.meetingId)) {
+      return failure("UNSAFE_INPUT", "the meeting event identity contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+    }
+    const account = safeReference(event.account, 100)
+    if (account === undefined) {
+      return failure("INVALID_EVENT", "the meeting event has no valid account alias", "Pass one unmodified event from events_list with its resolved account alias.")
+    }
+    const meetingId = safeReference(event.external_id, 200)
+    if (meetingId === undefined || !record(event.ids) || event.ids.meetingId !== meetingId) {
+      return failure("INVALID_EVENT", "the meeting event has no valid matching meeting id", "Pass one unmodified event from events_list.")
+    }
+    const instant = parseUtc(event.occurred_at)
+    if (instant === undefined) {
+      return failure("INVALID_UTC_TIMESTAMP", "the meeting event's occurred_at is not a valid UTC timestamp", "Pass one unmodified event from events_list with its occurred_at timestamp.")
+    }
+    if (typeof event.title !== "string" || typeof event.text !== "string") {
+      return failure("INVALID_EVENT", "the meeting event has no string title or summary text", "Pass one unmodified event from events_list.")
+    }
+    if (unsafeText(event.title) || unsafeText(event.text)) {
+      return failure("UNSAFE_INPUT", "the meeting event contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+    }
+    let summary = event.text
+    if (event.sections !== undefined) {
+      if (!Array.isArray(event.sections)) {
+        return failure("INVALID_EVENT", "the meeting event has an invalid sections list", "Pass one unmodified event from events_list.")
+      }
+      for (const row of event.sections) {
+        if (!record(row) || typeof row.heading !== "string" || typeof row.text !== "string") {
+          return failure("INVALID_EVENT", "the meeting event has an invalid section row", "Pass one unmodified event from events_list.")
+        }
+        if (unsafeText(row.heading) || unsafeText(row.text)) {
+          return failure("UNSAFE_INPUT", "the meeting event contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+        }
+        summary += row.text
+      }
+    }
+    if (unsafeText(summary)) {
+      return failure("UNSAFE_INPUT", "the meeting summary contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+    }
+    if (event.labels !== undefined) {
+      if (!Array.isArray(event.labels) || event.labels.some((label) => typeof label !== "string" || unsafeText(label))) {
+        return failure("UNSAFE_INPUT", "the meeting event labels are invalid or unsafe", "Pass one unmodified event from events_list.")
+      }
+    }
+    let shareLink: string | null = null
+    if (event.url !== undefined && event.url !== null) {
+      if (typeof event.url !== "string") {
+        return failure("INVALID_EVENT", "the meeting event has an invalid share link", "Pass one unmodified event from events_list.")
+      }
+      if (unsafeText(event.url)) {
+        return failure("UNSAFE_INPUT", "the meeting share link contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+      }
+      shareLink = event.url.trim() === "" ? null : event.url
+    }
+    const rawTranscript = input.transcript
+    if (rawTranscript !== undefined && rawTranscript !== null) {
+      if (!record(rawTranscript)) return failure("UNSAFE_INPUT", "the transcript source is not a valid object", "Pass a view_transcript source object with source, account, meeting_id and text.")
+      for (const field of [rawTranscript.source, rawTranscript.account, rawTranscript.meeting_id, rawTranscript.text]) {
+        if (typeof field === "string" && unsafeText(field)) {
+          return failure("UNSAFE_INPUT", "the transcript source contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+        }
+      }
+    }
+    const zoneInput = input.viewerTimeZone
+    if (typeof zoneInput !== "string" || zoneInput.length === 0 || zoneInput.length > 100) {
+      return failure("INVALID_TIME_ZONE", "the viewer time zone is not a valid IANA time-zone string", "Pass an explicit IANA time zone the local Node runtime supports, such as America/New_York.")
+    }
+    if (unsafeText(zoneInput) || /\p{Cc}|\s/u.test(zoneInput)) {
+      return failure("UNSAFE_INPUT", "the viewer time zone contains unsafe characters", "Pass an explicit IANA time zone without secrets, controls or whitespace.")
+    }
+    const viewerTimeZone = zoneInput
+    const zone = localZone(instant, viewerTimeZone)
+    if (zone === "TIME_ZONE_UNAVAILABLE") {
+      return failure(
+        "TIME_ZONE_UNAVAILABLE",
+        "the local Node runtime does not provide Intl.DateTimeFormat time-zone data",
+        "Run the formatter in a supported local Node runtime with full ICU time-zone data; do not guess the local time or offset.",
+      )
+    }
+    if (zone === "INVALID_TIME_ZONE") {
+      return failure("INVALID_TIME_ZONE", "the viewer time zone is not supported by the local Node runtime", "Pass an explicit IANA time zone the local Node runtime supports.")
+    }
+    const transcript = transcriptAnswer(account, meetingId, rawTranscript)
+    if (transcript.status === "available" && unsafeText(transcript.text)) {
+      return failure("UNSAFE_INPUT", "the transcript text contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+    }
+    const title = event.title === "" ? "(untitled)" : event.title
+    const lines = [
+      `Meeting: ${JSON.stringify(title)} (${JSON.stringify(meetingId)})`,
+      `Account: ${JSON.stringify(account)}`,
+      `UTC: ${instant.text}`,
+      `Viewer time zone: ${JSON.stringify(viewerTimeZone)}`,
+      `Local date: ${zone.localDate}`,
+      `Local time: ${zone.localTime}`,
+      `UTC offset: ${zone.utcOffset}`,
+      `Share link: ${shareLink === null ? "unavailable (the meeting event has no share link)" : JSON.stringify(shareLink)}`,
+      `Summary (not a transcript): ${JSON.stringify(summary)}`,
+      transcript.status === "available"
+        ? `Transcript (view_transcript): ${JSON.stringify(transcript.text)}`
+        : `Transcript: unavailable (${transcript.reason}: ${TRANSCRIPT_REASON_TEXT[transcript.reason]})`,
+    ]
+    return {
+      ok: true,
+      answer: {
+        text: lines.join("\n"),
+        account,
+        meetingId,
+        title,
+        occurredAtUtc: instant.text,
+        viewerTimeZone,
+        localDate: zone.localDate,
+        localTime: zone.localTime,
+        utcOffset: zone.utcOffset,
+        shareLink,
+        summary: { kind: "summary", text: summary },
+        transcript,
+      },
+    }
+  } catch {
+    return failure("INVALID_EVENT", "the formatter input could not be read safely", "Pass the documented plain object input without hostile properties.")
   }
 }

@@ -204,19 +204,19 @@ test("meeting events keep UTC instants, share links, summary wording and transcr
   const after = formatted("boundary-after")
   const localDay = formatted("boundary-local-day")
   assert.deepEqual(
-    { date: before.localDate, time: before.localTime, offset: before.utcOffset, isDst: before.isDst },
-    { date: "2026-11-01", time: "01:30", offset: "UTC-04:00", isDst: true },
+    { date: before.localDate, time: before.localTime, offset: before.utcOffset },
+    { date: "2026-11-01", time: "01:30", offset: "UTC-04:00" },
   )
   assert.deepEqual(
-    { date: after.localDate, time: after.localTime, offset: after.utcOffset, isDst: after.isDst },
-    { date: "2026-11-01", time: "01:30", offset: "UTC-05:00", isDst: false },
+    { date: after.localDate, time: after.localTime, offset: after.utcOffset },
+    { date: "2026-11-01", time: "01:30", offset: "UTC-05:00" },
   )
   assert.equal(before.localTime, after.localTime, "the two sides of the daylight-saving change share a wall-clock time")
   assert.notEqual(before.utcOffset, after.utcOffset, "the viewer offset follows the daylight-saving boundary")
   assert.equal(occurred("boundary-local-day"), "2026-11-02T03:30:00.000Z")
   assert.deepEqual(
-    { date: localDay.localDate, time: localDay.localTime, offset: localDay.utcOffset, isDst: localDay.isDst },
-    { date: "2026-11-01", time: "22:30", offset: "UTC-05:00", isDst: false },
+    { date: localDay.localDate, time: localDay.localTime, offset: localDay.utcOffset },
+    { date: "2026-11-01", time: "22:30", offset: "UTC-05:00" },
     "the UTC date differs from the viewer's local day",
   )
 })

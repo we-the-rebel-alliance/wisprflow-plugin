@@ -78,20 +78,25 @@ cannot restore the previous rule. Notes appends and edits change only that indep
 that stays spent after the journal reopens. `test/unit/meetings.test.ts` proves synthetic meetings at a local-day
 boundary and a daylight-saving change keep their UTC instants, meeting links, summary wording and `transcript` flags
 apart from transcript and private-note wording, then calls the shipped `formatMeetingAnswer` formatter for the fixed
-`America/New_York` example. The formatter is the package's public `./answer` entry (`dist/answer.js`): it uses no
-`Intl`, renders an actual `events_list` event with an explicit viewer IANA time zone into local date, local clock, UTC
-offset, DST state, share link, summary and exact matching `view_transcript` text, and returns an explicit unavailable
-transcript or invalid-zone refusal instead of guessing. `test/unit/answer.test.ts` proves no-Intl execution, both
-repeated DST clock times, the local-day boundary, other documented zones and missing, conflicting and invalid controls.
-`test/host/notes.test.ts` drives those routes, the declined notes edit, the applied-then-lost append and the registered
-shipped skill guidance through the built bundle in the embedded OpenCode 2.6.7 host using the plugin's default one
-argument setup, default contract registration and default durable journal under temporary `XDG_DATA_HOME`.
-`test/pack/routes.test.ts` does the same through the packed tarball installed and loaded in that host, resolves and
-imports `@we-the-rebel-alliance/wisprflow-plugin/answer` from the packed install, renders the actual packed host
-outputs for both clock repeats and the local-day boundary without `Intl`, includes missing, conflicting and invalid-zone
-controls, and proves the packed skills carry the same guidance. Those suites run against OpenCode 2.6.7 and the package
-build on this branch, using only synthetic text and sanitised counts, and map the v0.0.16 recording's 19 unproven
-assertions below.
+`America/New_York` example. The formatter is the development-tree `./answer` entry (`dist/answer.js`, not in the
+published `v0.0.17` tarball): it uses the local Node runtime `Intl`/ICU tzdb as the authoritative IANA oracle, does not
+embed static zone rules or invent DST labels, and renders an actual `events_list` event into local date, local clock,
+accurate UTC offset, safe quoted share link, summary and exact matching `view_transcript` text. A runtime without
+`Intl` returns `TIME_ZONE_UNAVAILABLE`; Code Mode cannot import the package entry as is. `test/unit/answer.test.ts`
+proves the local runtime tzdb coverage (including `America/Vancouver`, historical `Asia/Almaty` and New York), both
+repeated DST clock times, the local-day boundary, no-Intl unavailability, genuine long summaries split across
+`text`/`sections[]` joined exactly, malformed section rows, JSON-quoted multiline data so labels cannot be forged,
+secret/control screening with no echo or logging, and malformed source, kind, ids, dates and time zones without
+throwing. `test/host/notes.test.ts` drives those routes, the declined notes edit, the applied-then-lost append and the
+registered shipped skill guidance through the built bundle in the embedded OpenCode 2.6.7 host using the plugin's
+default one argument setup, default contract registration and default durable journal under temporary `XDG_DATA_HOME`.
+`test/pack/routes.test.ts` does the same through the development-tree tarball packed from this checkout (the published
+`v0.0.17` tarball does not include `./answer`) installed and loaded in that host, resolves and imports
+`@we-the-rebel-alliance/wisprflow-plugin/answer` from the installed package, renders the actual packed host
+outputs for both clock repeats and the local-day boundary with the local runtime oracle, includes no-Intl, missing,
+conflicting, secret/control, multiline-injection, genuine long-summary and invalid-zone controls, and proves the packed
+skills carry the same guidance. Those suites run against OpenCode 2.6.7 and the package build on this branch, using
+only synthetic text and sanitised counts, and map the v0.0.16 recording's 19 unproven assertions below.
 `test/unit/folders.test.ts` proves missing booleans, owner, stable recipient ids, complete canonical shared
 audience, rule scope or `starts_from` are refused rather than defaulted or truncated, including long labels, duplicate
 identities, duplicate display names and name-only entries. `test/unit/actions.test.ts` proves previews refuse
@@ -116,18 +121,20 @@ The traceable synthetic fixtures are `BOUNDARY_MEETINGS` in `test/support/fake.t
 suites (`test/host/notes.test.ts` and `test/pack/routes.test.ts`). In the fixed viewer zone `America/New_York` the
 emitted event facts are:
 
-| Meeting id | Event `occurred_at` (UTC) | Worked local result | Event `url` | Event `text` (summary only) | Event `labels` |
+| Meeting id | Event `occurred_at` (UTC) | Runtime tzdb local result | Event `url` | Event `text` (summary only) | Event `labels` |
 |---|---|---|---|---|---|
-| `boundary-before` | `2026-11-01T05:30:00.000Z` | 2026-11-01 01:30 EDT | `https://notes.wisprflow.ai/shared/boundary-before` | `Summary wording before the clock change.` | `["transcript"]` |
-| `boundary-after` | `2026-11-01T06:30:00.000Z` | 2026-11-01 01:30 EST | `https://notes.wisprflow.ai/shared/boundary-after` | `Summary wording after the clock change.` | `["transcript"]` |
-| `boundary-local-day` | `2026-11-02T03:30:00.000Z` | 2026-11-01 22:30 EST | `https://notes.wisprflow.ai/shared/boundary-local-day` | `Summary wording at the local day boundary.` | `[]` |
+| `boundary-before` | `2026-11-01T05:30:00.000Z` | 2026-11-01 01:30 `UTC-04:00` | `https://notes.wisprflow.ai/shared/boundary-before` | `Summary wording before the clock change.` | `["transcript"]` |
+| `boundary-after` | `2026-11-01T06:30:00.000Z` | 2026-11-01 01:30 `UTC-05:00` | `https://notes.wisprflow.ai/shared/boundary-after` | `Summary wording after the clock change.` | `["transcript"]` |
+| `boundary-local-day` | `2026-11-02T03:30:00.000Z` | 2026-11-01 22:30 `UTC-05:00` | `https://notes.wisprflow.ai/shared/boundary-local-day` | `Summary wording at the local day boundary.` | `[]` |
 
 Machine checks verify the emitted UTC instant, meeting link, summary text and `transcript` flag, the shipped
-`formatMeetingAnswer` rendered answer for all three rows from packed host outputs, and the missing, conflicting-source
-and invalid-zone controls. The rendered answer contains the local date, local clock, UTC offset and DST state above,
-the share link, the summary labelled as a summary, and exact `view_transcript` text only for the matching meeting and
-account. The synthetic direct transcript-only quote for `boundary-before` is
-`Exact transcript wording before the clock change.` and must not be replaced by its summary
+`formatMeetingAnswer` rendered answer for all three rows from packed host outputs through the local Node runtime's
+`Intl`/ICU tzdb (verified here with Node 24.22.3 and tzdb `2026e`; no-`Intl` returns `TIME_ZONE_UNAVAILABLE`), the
+genuine split long summary joined across `text` and `sections[]`, and missing, conflicting-source, unsafe/control and
+invalid-zone controls. The rendered answer contains the local date, local clock and accurate UTC offset above, JSON
+quotes untrusted values so labels cannot be forged, keeps the share link, labels the summary as a summary, and includes
+exact `view_transcript` text only for the matching meeting and account. The synthetic direct transcript-only quote for
+`boundary-before` is `Exact transcript wording before the clock change.` and must not be replaced by its summary
 `Summary wording before the clock change.` The remaining human check is to confirm that the assistant uses the shipped
 guidance and formatter in its final brevity and wording, and that a live vendor `get_meeting` call with
 `view_transcript: {}` is supplied only for the right meeting, alias and viewer zone. The vendor pass-through tools are
