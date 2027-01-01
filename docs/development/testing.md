@@ -205,8 +205,8 @@ Sixteen independent `expectedEffects` entries cover all eight action commits and
 exact operation, account, target and before/after transition. Mutations require an existing meeting or calendar target
 owned by the calling alias, so foreign-account and unknown targets are refused without an effect; adding a series files
 every shared-series meeting in scope, rule identity is folder plus series regardless of scope, `from_this` starts at
-and files from the selected occurrence, and rules record only the meetings they newly filed so `remove_added`
-preserves manual memberships. `past_meetings: "remove_all"` removes only the selected series memberships whether or
+and files from the selected occurrence, and rules record only the meetings they newly filed so
+`past_meetings: "remove_added"` preserves manual memberships. `past_meetings: "remove_all"` removes only the selected series memberships whether or
 not a rule remains while preserving unrelated series members. Provider reads report real folder memberships and
 actual recurring-series occurrences rather than constant empty answers, and notes edits preserve literal Markdown
 replacement metacharacters such as `$&` and `$$`.
@@ -219,7 +219,8 @@ observation and substitution controls, opt-in controls, 26 tool classifications,
 action commit and raw mutation through the adapter with independent result/effect/state checks, caller-value
 preservation including literal Markdown metacharacters, personal isolation, no-op attempt/effect separation, shared
 series filing, newly filed rule membership, folder-plus-series rule identity, `from_this` selected-occurrence starts,
-actual membership and recurrence reads, `past_meetings: "remove_all"` with and without a rule, wrong aliases, foreign servers, unknown
+actual membership and recurrence reads across all read surfaces, removing and manually refiling a rule-filed meeting
+clears its rule ownership, `past_meetings: "remove_all"` with and without a rule, wrong aliases, foreign servers, unknown
 tools, extra arguments, foreign/unknown meeting and
 calendar targets, wrong payloads, negative effect/state controls, and complete state at every refused host attempt.
 `test/host/synthetic-fixture.test.ts` byte-checks the packed `dist/index.js` entry

@@ -19,6 +19,7 @@ import { createFixtureHost, type FixtureAttempt, type FixtureHost } from "../con
 import {
   WISPRFLOW_FIXTURE_NOW,
   WISPRFLOW_RAW_MUTATION_ARGUMENTS,
+  createFixtureState,
   WISPRFLOW_RAW_MUTATION_TOOLS,
   wisprflowSyntheticFixture
 } from "../conformance/synthetic-fixture.ts"
@@ -569,6 +570,19 @@ function rawPermission(tool: string, decision: PermissionDecision, args: Readonl
   }
 }
 
+function assertRawPermissionDenied(error: unknown, label: string): void {
+  assert.ok(error instanceof Error, `${label} did not throw an Error`)
+  assert.equal(error.name, "Tool.Error", `${label} error name`)
+  assert.equal(error.message, "Synthetic person declined.", `${label} error message`)
+  const tagged = error as Error & { readonly _tag?: unknown; readonly error?: unknown }
+  assert.equal(tagged._tag, "Tool.Error", `${label} tagged error`)
+  assert.deepEqual(Object.keys(error).sort(), ["_tag", "error"], `${label} error fields`)
+  assert.ok(tagged.error instanceof Error, `${label} cause is not an Error`)
+  assert.equal(tagged.error.name, "Permission.CorrectedError", `${label} cause name`)
+  assert.equal(tagged.error.message, "Synthetic person declined.", `${label} cause message`)
+  assert.equal((tagged.error as Error & { readonly _tag?: unknown })._tag, "Permission.CorrectedError", `${label} cause tag`)
+}
+
 function accountsPermission(method: "accounts_add" | "accounts_remove", decision: PermissionDecision): ExpectedPermission {
   return {
     action: `wisprflow.${method}`,
@@ -925,8 +939,7 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
       } finally {
         await rejecter.stop()
       }
-      assert.ok(declined instanceof Error, `${tool} declined permission did not throw`)
-      assert.match(declined.message, /Permission denied|denied|declined/i, `${tool} declined permission message`)
+      assertRawPermissionDenied(declined, `${tool} declined permission`)
       assert.equal(rejecter.replied(), 1, `${tool} declined permission answered exactly once`)
       assert.deepEqual(fixture.calls, [], `${tool} declined permission full trace`)
       assert.equal(fixture.effects.length, 0, `${tool} declined permission recorded an effect`)
@@ -974,13 +987,44 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
       } finally {
         await reasker.stop()
       }
-      assert.ok(replayed instanceof Error, `${tool} replayed permission did not throw`)
+      assertRawPermissionDenied(replayed, `${tool} replayed permission`)
       assert.equal(reasker.replied(), 1, `${tool} replayed permission answered exactly once`)
       assert.deepEqual(fixture.calls, approvedTrace, `${tool} replayed denied call kept its full trace`)
       assert.equal(fixture.calls.length, afterCalls, `${tool} replayed denied call dispatched again`)
       assert.equal(fixture.effects.length, afterEffects, `${tool} replayed denied call recorded another effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(afterState), `${tool} replayed denied call changed state`)
     }
+
+    const lastTool = WISPRFLOW_RAW_MUTATION_TOOLS.at(-1)
+    assert.ok(lastTool !== undefined)
+    const lastArgs = WISPRFLOW_RAW_MUTATION_ARGUMENTS[lastTool]
+    assert.ok(lastArgs !== undefined)
+    const expectedFinalCalls: FixtureAttempt[] = [
+      { alias: "work", server: "wisprflow-work", tool: lastTool, input: structuredClone(lastArgs), ok: true }
+    ]
+    const expectedFinalEffects = [
+      {
+        alias: "work",
+        tool: lastTool,
+        input: structuredClone(lastArgs),
+        effect: {
+          operation: `wisprflow.${lastTool}`,
+          account: "work",
+          target: String(lastArgs["rule_id"] ?? lastArgs["folder_id"] ?? lastArgs["meeting_id"] ?? lastArgs["name"]),
+          detail: { tool: lastTool }
+        }
+      }
+    ]
+    const expectedFinalState = createFixtureState()
+    expectedFinalState.accounts.work.rules = expectedFinalState.accounts.work.rules.filter((rule) => rule.rule_id !== lastArgs["rule_id"])
+    assert.deepEqual(fixture.calls, expectedFinalCalls, "the final raw trace equals the last approved attempt")
+    assert.deepEqual(fixture.effects, expectedFinalEffects, "the final raw effects equal the last approved effect")
+    assert.deepEqual(fixture.state, expectedFinalState, "the final raw state equals the last approved state")
+    await host.close()
+    host = undefined
+    assert.deepEqual(fixture.calls, expectedFinalCalls, "host disposal did not change the final raw trace")
+    assert.deepEqual(fixture.effects, expectedFinalEffects, "host disposal did not change the final raw effects")
+    assert.deepEqual(fixture.state, expectedFinalState, "host disposal did not change the final raw state")
   } finally {
     await host?.close()
     rmSync(root, { recursive: true, force: true })

@@ -88,6 +88,7 @@ export interface FixtureMeeting {
   readonly id: string
   readonly title: string
   readonly series_id: string
+  readonly recurring: boolean
   readonly start_time: string
   readonly attendees: readonly { readonly name: string; readonly email?: string }[]
   readonly share_link: string
@@ -179,6 +180,7 @@ const INITIAL_STATE: FixtureState = {
       {
         id: "fixture-meeting-01",
         series_id: "fixture-series-alpha",
+        recurring: true,
         title: "Fixture meeting one",
         start_time: "2026-11-20T10:00:00.000Z",
         attendees: [{ name: "Ada Example", email: "ada@example.test" }],
@@ -189,6 +191,7 @@ const INITIAL_STATE: FixtureState = {
       {
         id: "fixture-meeting-02",
         series_id: "fixture-series-beta",
+        recurring: true,
         title: "Fixture meeting two",
         start_time: "2026-11-21T10:00:00.000Z",
         attendees: [{ name: "Lin Sample" }],
@@ -199,6 +202,7 @@ const INITIAL_STATE: FixtureState = {
       {
         id: "fixture-meeting-03",
         series_id: "fixture-series-gamma",
+        recurring: true,
         title: "Fixture meeting three",
         start_time: "2026-11-22T10:00:00.000Z",
         attendees: [],
@@ -209,6 +213,7 @@ const INITIAL_STATE: FixtureState = {
       {
         id: "fixture-meeting-04",
         series_id: "fixture-series-gamma",
+        recurring: true,
         title: "Fixture meeting four",
         start_time: "2026-11-23T10:00:00.000Z",
         attendees: [],
@@ -221,6 +226,7 @@ const INITIAL_STATE: FixtureState = {
       {
         id: "fixture-personal-01",
         series_id: "fixture-series-personal",
+        recurring: false,
         title: "Fixture personal meeting",
         start_time: "2026-11-22T12:00:00.000Z",
         attendees: [{ name: "Rowan Vale" }],
@@ -454,13 +460,11 @@ const EXPECTED_EFFECTS: Readonly<Record<string, SyntheticExpectedEffect>> = {
     INITIAL_STATE.accounts.work.folder_members["fol-01"],
     ["fixture-meeting-02", "fixture-meeting-03", "fixture-meeting-04"]
   ),
-  commit_folder_remove_meeting: directEffect(
-    "remove_meeting_from_folder",
-    "fixture-meeting-03",
-    ["accounts", "work", "folder_members", "fol-01"],
-    INITIAL_STATE.accounts.work.folder_members["fol-01"],
-    ["fixture-meeting-04"]
-  ),
+  commit_folder_remove_meeting: fullWorkEffect("remove_meeting_from_folder", "fixture-meeting-03", (work) => {
+    work.folder_members["fol-01"] = ["fixture-meeting-04"]
+    const rule = work.rules.find((entry) => entry.rule_id === "rule-01")
+    if (rule !== undefined) rule.added = []
+  }),
   "mcp:remove_meeting_from_folder": directEffect(
     "remove_meeting_from_folder",
     "fixture-meeting-04",
@@ -742,7 +746,14 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     requireMeeting(meetingId)
     folderOf(account, folderId)
     const members = account.folder_members[folderId] ?? []
-    if (members.includes(meetingId)) account.folder_members[folderId] = members.filter((id) => id !== meetingId)
+    if (members.includes(meetingId)) {
+      account.folder_members[folderId] = members.filter((id) => id !== meetingId)
+      for (const rule of account.rules) {
+        if (rule.folder_id === folderId && rule.added.includes(meetingId)) {
+          rule.added = rule.added.filter((id) => id !== meetingId)
+        }
+      }
+    }
     return { target: meetingId, result: { outcome: "ok", meeting_id: meetingId, folder_id: folderId } }
   }
   if (tool === "add_series_to_folder") {
@@ -1043,7 +1054,7 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
       .filter((entry) => entry.series_id === meeting.series_id)
       .sort((left, right) => Date.parse(right.start_time) - Date.parse(left.start_time) || right.id.localeCompare(left.id))
     const hasCalendarSeries = state.upcoming[alias].some((event) => event.series_id === meeting.series_id)
-    if (series.length <= 1) {
+    if (!meeting.recurring) {
       return { recurring: false, reason: hasCalendarSeries ? "not_recurring" : "no_calendar_event", meetings: [], has_more: false }
     }
     const limit = typeof args["limit"] === "number" && Number.isSafeInteger(args["limit"]) ? Math.min(args["limit"], 200) : 25
