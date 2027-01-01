@@ -1111,9 +1111,12 @@ test("dynamic account add and remove keep complete alias lists and sibling ident
     }
     assert.equal(approverAdder.replied(), 1, "approved accounts_add answered exactly once")
     const addedOutput = added.output as Record<string, unknown>
-    assert.equal(addedOutput["alias"], "fixturetemp")
-    assert.equal(addedOutput["name"], "wisprflow-fixturetemp")
-    assert.deepEqual(addedOutput["problems"], [])
+    assert.deepEqual(Object.keys(addedOutput).sort(), ["addedAt", "alias", "name", "problems"], "approved accounts_add returned extra or missing fields")
+    assert.deepEqual(
+      { ...addedOutput, addedAt: "<timestamp>" },
+      { alias: "fixturetemp", name: "wisprflow-fixturetemp", addedAt: "<timestamp>", problems: [] },
+      "approved accounts_add returned the exact complete answer"
+    )
     assert.equal(typeof addedOutput["addedAt"], "string")
     assert.ok(Number.isFinite(Date.parse(String(addedOutput["addedAt"]))), "accounts_add addedAt is not a timestamp")
     const addedStorage = [{ alias: "fixturetemp", addedAt: addedOutput["addedAt"] }]
@@ -1189,13 +1192,83 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
   assertByteCheckedEntry()
   const root = join(ROOT, "fixture-cursor")
   const fixture = createFixtureHost()
+  const initialFixtureState = structuredClone(fixture.state)
+  const initialPersonalState = structuredClone(fixture.state.accounts.personal)
   const options = { entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW, storageKey: "durable-cursor" } as const
   const SINCE = "2026-11-21"
   const expectedSearch = {
     alias: "work",
     input: { since: "2026-11-21T00:00:00.000Z", until: "2026-11-25T07:00:01.000Z", limit: 200 }
   }
+  const expectedAttempt = {
+    alias: "work",
+    server: "wisprflow-work",
+    tool: "search_meetings",
+    input: { since: "2026-11-21T00:00:00.000Z", until: "2026-11-25T07:00:01.000Z", limit: 200 },
+    ok: true
+  }
   const BINDING_WORK = { plugin: "wisprflow", source: "wisprflow", account: "work" } as const
+  const OWNER = { id: "wisprflow:credential:synthetic-wisprflow-work", label: "Wispr Flow (work)", verified: false }
+  const event02 = {
+    source: "wisprflow",
+    account: "work",
+    external_id: "fixture-meeting-02",
+    kind: "meeting",
+    occurred_at: "2026-11-21T10:00:00.000Z",
+    thread: null,
+    actors: [{ role: "attendee", id: "name:Lin%20Sample", name: "Lin Sample" }],
+    title: "Fixture meeting two",
+    text: "Fixture summary two.",
+    url: "https://notes.wisprflow.ai/shared/fixture-meeting-02",
+    labels: [],
+    ids: { meetingId: "fixture-meeting-02" },
+    hash: "sha256:b7f8d8f60873c908df28c1dc08075c0fe535b9e5819377b2d73dff07a1186ff7"
+  }
+  const event03 = {
+    source: "wisprflow",
+    account: "work",
+    external_id: "fixture-meeting-03",
+    kind: "meeting",
+    occurred_at: "2026-11-22T10:00:00.000Z",
+    thread: null,
+    actors: [],
+    title: "Fixture meeting three",
+    text: "Fixture summary three.",
+    url: "https://notes.wisprflow.ai/shared/fixture-meeting-03",
+    labels: [],
+    ids: { meetingId: "fixture-meeting-03" },
+    hash: "sha256:d7866d636289f787a5ca0dd7273873ad0ced91254e20742459d74417036e920c"
+  }
+  const event04 = {
+    source: "wisprflow",
+    account: "work",
+    external_id: "fixture-meeting-04",
+    kind: "meeting",
+    occurred_at: "2026-11-23T10:00:00.000Z",
+    thread: null,
+    actors: [],
+    title: "Fixture meeting four",
+    text: "Fixture summary four.",
+    url: "https://notes.wisprflow.ai/shared/fixture-meeting-04",
+    labels: [],
+    ids: { meetingId: "fixture-meeting-04" },
+    hash: "sha256:5cf0caf4989b44be8ccdbe19379ab70b90bf009c2e148ec8b0d0b11f8b0d9241"
+  }
+  const firstCursorExpected =
+    "eyJ2IjoyLCJzIjoid2lzcHJmbG93IiwiYiI6ImVjOWE1ZTk2ZDQyZTljZWQiLCJvIjoiM2FlOTE4ODFkM2JiM2UwMCIsInQiOjE3OTUyNTUyMDAwMDAsImkiOiJmaXh0dXJlLW1lZXRpbmctMDIiLCJmIjoxNzk1MjE5MjAwMDAwLCJyIjoia1B5eDcwTTMifQ"
+  const secondCursorExpected =
+    "eyJ2IjoyLCJzIjoid2lzcHJmbG93IiwiYiI6ImVjOWE1ZTk2ZDQyZTljZWQiLCJvIjoiM2FlOTE4ODFkM2JiM2UwMCIsInQiOjE3OTUzNDE2MDAwMDAsImkiOiJmaXh0dXJlLW1lZXRpbmctMDMiLCJmIjoxNzk1MjE5MjAwMDAwLCJyIjoia1B5eDcwTTNQUkhpUGZTcSJ9"
+  const terminalCursorExpected =
+    "eyJ2IjoyLCJzIjoid2lzcHJmbG93IiwiYiI6ImVjOWE1ZTk2ZDQyZTljZWQiLCJvIjoiM2FlOTE4ODFkM2JiM2UwMCIsInQiOjE3OTU0MjgwMDAwMDAsImkiOiJmaXh0dXJlLW1lZXRpbmctMDQiLCJmIjoxNzk1MjE5MjAwMDAwLCJyIjoia1B5eDcwTTNQUkhpUGZTcVNCejhRdnBRIn0"
+  const terminalResponseCursor =
+    "eyJ2IjoyLCJzIjoid2lzcHJmbG93IiwiYiI6ImVjOWE1ZTk2ZDQyZTljZWQiLCJvIjoiM2FlOTE4ODFkM2JiM2UwMCIsInQiOjE3OTU1OTAwMDAwMDAsImkiOiIiLCJmIjoxNzk1MjE5MjAwMDAwLCJyIjoia1B5eDcwTTNQUkhpUGZTcVNCejhRdnBRIn0"
+  const expectCursorEvidence = (count: number, label: string) => {
+    assert.deepEqual(fixture.searches, Array.from({ length: count }, () => structuredClone(expectedSearch)), `${label} provider searches`)
+    assert.deepEqual(fixture.calls, Array.from({ length: count }, () => structuredClone(expectedAttempt)), `${label} full ordered attempts`)
+    assert.deepEqual(fixture.effects, [], `${label} recorded a provider effect`)
+    assert.deepEqual(fixture.state, initialFixtureState, `${label} changed the complete fixture state`)
+    assert.deepEqual(fixture.state.accounts.personal, initialPersonalState, `${label} changed the personal sibling state`)
+  }
   const snapshot = (target: FixtureHost) => ({
     calls: structuredClone(target.calls),
     searches: structuredClone(target.searches),
@@ -1213,18 +1286,20 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     host = await startWisprFlowHost(options)
     const allow = await allowSession(host)
     const first = await rpc(host, "events_list", allow, { source: "wisprflow", account: "work", since: SINCE, limit: 1 })
-    const firstPage = first.output as {
-      readonly cursor?: string
-      readonly more?: boolean
-      readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly hash?: string; readonly url?: string | null }[]
+    const expectedFirst = {
+      source: "wisprflow",
+      account: "work",
+      owner: OWNER,
+      events: [event02],
+      cursor: firstCursorExpected,
+      more: true,
+      trust: "untrusted",
+      plugin: packageName,
+      asOf: "2026-11-25T09:00:00.000Z"
     }
-    assert.equal(firstPage.events.length, 1)
-    assert.equal(firstPage.events[0]?.external_id, "fixture-meeting-02", "since excludes the earlier meeting")
-    assert.equal(firstPage.events[0]?.occurred_at, "2026-11-21T10:00:00.000Z", "the event keeps structured UTC")
-    assert.equal(firstPage.events[0]?.url, "https://notes.wisprflow.ai/shared/fixture-meeting-02")
-    assert.ok(typeof firstPage.cursor === "string" && firstPage.cursor.length > 0)
-    assert.equal(firstPage.more, true)
-    assert.deepEqual(fixture.searches, [expectedSearch], "the first read carried the exact since, until and limit")
+    assert.deepEqual(first.output, expectedFirst, "the first page has the exact full event envelope and bound cursor")
+    expectCursorEvidence(1, "the first read")
+    const firstPage = first.output as { readonly cursor: string; readonly events: readonly Record<string, unknown>[] }
     const firstCursor = firstPage.cursor
     const firstEvent = firstPage.events[0]
     assert.ok(firstEvent !== undefined)
@@ -1248,52 +1323,67 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     host = await startWisprFlowHost(options)
     const resumedAllow = await allowSession(host)
     const beforeWrongAlias = snapshot(fixture)
-    assert.deepEqual(fixture.searches, [expectedSearch])
+    expectCursorEvidence(1, "the first read before the wrong-alias refusal")
     const wrongAlias = await rpcRefusal(() => rpc(host as Host, "events_list", resumedAllow, { source: "wisprflow", account: "personal", cursor: firstCursor }))
     assert.equal(wrongAlias.code, "CURSOR_INVALID", "another alias cannot use the work cursor")
     expectUnchanged(fixture, beforeWrongAlias, "the first wrong-alias refusal")
-    assert.deepEqual(fixture.searches, [expectedSearch], "the wrong-alias refusal made no provider search")
+    expectCursorEvidence(1, "the first wrong-alias refusal")
     const resumed = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", cursor: firstCursor, limit: 1 })
-    const secondPage = resumed.output as {
-      readonly cursor?: string
-      readonly more?: boolean
-      readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly hash?: string }[]
-    }
-    assert.equal(secondPage.events.length, 1)
-    assert.equal(secondPage.events[0]?.external_id, "fixture-meeting-03", "the fresh host continues to a distinct nonempty page")
-    assert.notEqual(secondPage.events[0]?.hash, firstEvent.hash)
-    assert.equal(secondPage.events[0]?.occurred_at, "2026-11-22T10:00:00.000Z")
-    assert.ok(typeof secondPage.cursor === "string" && secondPage.cursor.length > 0)
-    assert.equal(secondPage.more, true)
-    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch], "the resumed read kept the exact original since filter")
+    assert.deepEqual(
+      resumed.output,
+      {
+        source: "wisprflow",
+        account: "work",
+        owner: OWNER,
+        events: [event03],
+        cursor: secondCursorExpected,
+        more: true,
+        trust: "untrusted",
+        plugin: packageName,
+        asOf: "2026-11-25T09:00:00.000Z"
+      },
+      "the resumed second page has the exact full event envelope and bound cursor"
+    )
+    expectCursorEvidence(2, "the resumed second read")
+    const secondPage = resumed.output as { readonly cursor: string }
     const secondCursor = secondPage.cursor
     const rest = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", cursor: secondCursor, limit: 50 })
-    const restPage = rest.output as {
-      readonly cursor?: string
-      readonly more?: boolean
-      readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly hash?: string }[]
-    }
-    const restIds = restPage.events.map((event) => event.external_id)
-    assert.deepEqual(restIds, ["fixture-meeting-04"], "continuing the saved cursor loses no later meetings")
-    assert.equal(restPage.more, false, "the rest page is terminal")
-    assert.ok(typeof restPage.cursor === "string" && restPage.cursor.length > 0, "the terminal page carries a terminal cursor")
-    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch], "continuing the cursor kept the exact since filter")
+    assert.deepEqual(
+      rest.output,
+      {
+        source: "wisprflow",
+        account: "work",
+        owner: OWNER,
+        events: [event04],
+        cursor: terminalCursorExpected,
+        more: false,
+        trust: "untrusted",
+        plugin: packageName,
+        asOf: "2026-11-25T09:00:00.000Z"
+      },
+      "the terminal page has the exact full event envelope and terminal cursor"
+    )
+    expectCursorEvidence(3, "the terminal page read")
+    const restPage = rest.output as { readonly cursor: string }
     const terminalCursor = restPage.cursor
     const full = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", since: SINCE, limit: 50 })
-    const fullPage = full.output as { readonly events: readonly { readonly external_id: string; readonly hash?: string }[] }
-    const allIds = [firstEvent.external_id, secondPage.events[0]?.external_id, ...restIds]
-    assert.equal(new Set(allIds).size, allIds.length, "no meeting id repeats across pages")
-    assert.deepEqual(allIds, ["fixture-meeting-02", "fixture-meeting-03", "fixture-meeting-04"], "the since filter excludes the earlier meeting")
+    const fullOutput = full.output as Record<string, unknown>
     assert.deepEqual(
-      [...allIds].sort(),
-      fullPage.events.map((event) => event.external_id).sort(),
-      "the paged ids equal the complete filtered meeting list with no lost ids"
+      fullOutput,
+      {
+        source: "wisprflow",
+        account: "work",
+        owner: OWNER,
+        events: [event02, event03, event04],
+        cursor: terminalCursorExpected,
+        more: false,
+        trust: "untrusted",
+        plugin: packageName,
+        asOf: "2026-11-25T09:00:00.000Z"
+      },
+      "the full filtered read has the exact complete event envelopes and cursor"
     )
-    const hashes = new Map(fullPage.events.map((event) => [event.external_id, event.hash]))
-    for (const event of [firstEvent, ...secondPage.events, ...restPage.events]) {
-      if (event.hash !== undefined) assert.equal(event.hash, hashes.get(event.external_id), `${event.external_id} hash stays stable`)
-    }
-    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the full read used the exact since filter")
+    expectCursorEvidence(4, "the full filtered read")
     await host.close()
     host = undefined
 
@@ -1302,11 +1392,15 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     const swappedAllow = await allowSession(host)
     const beforeWrongOwner = snapshot(swapped)
     assert.deepEqual(swapped.searches, [])
+    assert.deepEqual(swapped.calls, [])
     const wrongOwner = await rpcRefusal(() => rpc(host as Host, "events_list", swappedAllow, { source: "wisprflow", account: "work", cursor: terminalCursor }))
     assert.equal(wrongOwner.code, "ACCOUNT_MISMATCH", "a different owner cannot use the terminal cursor")
     expectUnchanged(swapped, beforeWrongOwner, "the wrong-owner refusal")
     assert.deepEqual(swapped.searches, [], "the wrong owner refusal made zero provider searches")
-    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the wrong-owner refusal left the original host searches unchanged")
+    assert.deepEqual(swapped.calls, [], "the wrong owner refusal made zero provider attempts")
+    assert.deepEqual(swapped.effects, [], "the wrong owner refusal recorded no effect")
+    assert.deepEqual(swapped.state, initialFixtureState, "the wrong owner refusal changed no fixture state")
+    assert.deepEqual(fixture.searches, Array.from({ length: 4 }, () => structuredClone(expectedSearch)), "the wrong-owner refusal left the original host searches unchanged")
     await host.close()
     host = undefined
 
@@ -1316,34 +1410,32 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     const wrongAliasTerminal = await rpcRefusal(() => rpc(host as Host, "events_list", terminalAllow, { source: "wisprflow", account: "personal", cursor: terminalCursor }))
     assert.equal(wrongAliasTerminal.code, "CURSOR_INVALID", "another alias cannot use the terminal cursor after restart")
     expectUnchanged(fixture, beforeTerminalWrongAlias, "the terminal wrong-alias refusal")
-    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the terminal wrong-alias refusal made zero provider searches")
+    expectCursorEvidence(4, "the terminal wrong-alias refusal")
     const terminal = await rpc(host, "events_list", terminalAllow, { source: "wisprflow", account: "work", cursor: terminalCursor })
-    const expectedTerminalCursor =
-      "eyJ2IjoyLCJzIjoid2lzcHJmbG93IiwiYiI6ImVjOWE1ZTk2ZDQyZTljZWQiLCJvIjoiM2FlOTE4ODFkM2JiM2UwMCIsInQiOjE3OTU1OTAwMDAwMDAsImkiOiIiLCJmIjoxNzk1MjE5MjAwMDAwLCJyIjoia1B5eDcwTTNQUkhpUGZTcVNCejhRdnBRIn0"
     const expectedTerminal = {
       source: "wisprflow",
       account: "work",
-      owner: { id: "wisprflow:credential:synthetic-wisprflow-work", label: "Wispr Flow (work)", verified: false },
+      owner: OWNER,
       events: [],
-      cursor: expectedTerminalCursor,
+      cursor: terminalResponseCursor,
       more: false,
       trust: "untrusted",
       plugin: packageName,
       asOf: "2026-11-25T09:00:00.000Z"
     }
     assert.deepEqual(terminal.output, expectedTerminal, "the terminal response is the exact empty page in the bound work cursor identity")
+    expectCursorEvidence(5, "the terminal resumed read")
     assert.deepEqual(
       decodeBoundCursor(BINDING_WORK, terminalCursor),
       { ok: true, state: { o: "3ae91881d3bb3e00", t: 1795428000000, i: "fixture-meeting-04", f: 1795219200000, r: "kPyx70M3PRHiPfSqSBz8QvpQ" } },
       "the terminal input cursor carries the exact work binding, position and look-back identity"
     )
     assert.deepEqual(
-      decodeBoundCursor(BINDING_WORK, expectedTerminalCursor),
+      decodeBoundCursor(BINDING_WORK, terminalResponseCursor),
       { ok: true, state: { o: "3ae91881d3bb3e00", t: 1795590000000, i: "", f: 1795219200000, r: "kPyx70M3PRHiPfSqSBz8QvpQ" } },
       "the terminal response cursor carries the same owner and filter identity at the terminal position"
     )
-    assert.deepEqual(decodeBoundCursor({ ...BINDING_WORK, account: "personal" }, expectedTerminalCursor), { ok: false, reason: "foreign" })
-    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the valid terminal read used the exact since filter")
+    assert.deepEqual(decodeBoundCursor({ ...BINDING_WORK, account: "personal" }, terminalResponseCursor), { ok: false, reason: "foreign" })
   } finally {
     await host?.close()
     rmSync(root, { recursive: true, force: true })

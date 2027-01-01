@@ -193,7 +193,7 @@ expected controls (absent fields remain accepted for the pinned v0.8.3 factory).
 only data, so `createFixture` does not claim to inspect hidden adapters retained in another module's private WeakMap.
 `test/unit/synthetic-fixture.test.ts` proves that boundary separately with clean and disposable instrumented copies of
 the exact kit distribution in a temporary directory: the instrumented copy exports only in that disposable copy its
-own `serializeSyntheticFixture`, and the test compares the actual retained serialized data, MCP tool declarations and
+own `serializeSyntheticFixture`, and the test compares the actual retained serialised data, MCP tool declarations and
 adapter references against the pre-factory originals, exercises the real `answerAsk` and `mcp.call` callbacks, and
 proves the combined fixture-plus-observation proof fails when callbacks, tools, uncertainty or ownership are
 substituted while the original spec stays intact. Authority options (`access`, `accounts`, `allowUntestedHost`,
@@ -203,9 +203,10 @@ membership, series rules, meetings with series identities, upcoming events and S
 `WISPRFLOW_MCP_TOOLS` lists all 26 vendor tools and marks exactly the eight manifest mutation tools as mutating.
 Sixteen independent `expectedEffects` entries cover all eight action commits and all eight raw MCP mutations with an
 exact operation, account, target and before/after transition. Mutations require an existing meeting or calendar target
-owned by the calling alias, so foreign-account and unknown targets are refused without an effect; `remove_all` removes
-only meetings of the selected series and preserves unrelated folder members, and notes edits preserve literal Markdown
-replacement metacharacters such as `$&` and `$$`.
+owned by the calling alias, so foreign-account and unknown targets are refused without an effect; adding a series files
+every shared-series meeting in scope, a meeting in that series finds the existing shared rule, and
+`past_meetings: "remove_all"` removes only the selected series memberships whether or not a rule remains while preserving
+unrelated series members, and notes edits preserve literal Markdown replacement metacharacters such as `$&` and `$$`.
 
 `test/conformance/fixture-host.ts` exposes the same adapter as a provider `Host` and records every ordered call attempt
 before dispatch, including refused attempts before and after an applied write and explicit `null` input, separately
@@ -213,8 +214,9 @@ from the effects the adapter records only when state changed. `test/unit/synthet
 factory identity and immutable pre-factory expectation across independent instances, separate-graph adapter
 observation and substitution controls, opt-in controls, 26 tool classifications, the 16 expected effects, every
 action commit and raw mutation through the adapter with independent result/effect/state checks, caller-value
-preservation including literal Markdown metacharacters, personal isolation, no-op attempt/effect separation, series
-`remove_all` scope, wrong aliases, foreign servers, unknown tools, extra arguments, foreign/unknown meeting and
+preservation including literal Markdown metacharacters, personal isolation, no-op attempt/effect separation, shared
+series filing and `past_meetings: "remove_all"` scope with and without a rule, wrong aliases, foreign servers, unknown
+tools, extra arguments, foreign/unknown meeting and
 calendar targets, wrong payloads, negative effect/state controls, and complete state at every refused host attempt.
 `test/host/synthetic-fixture.test.ts` byte-checks the packed `dist/index.js` entry
 (`sha256:3e38ee98591db9e9e512694be6856379fb385f528d84371e06eadc3a0dcabafe`) and the `dist/answer.js` formatter

@@ -650,6 +650,23 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
   const requireCalendar = (id: string): void => {
     if (!state.upcoming[alias].some((event) => event.calendar_id === id)) throw new Error(`UNAVAILABLE: fixture ${alias} has no calendar event ${id}`)
   }
+  const seriesOfMeeting = (id: string): string | undefined => state.meetings[alias].find((meeting) => meeting.id === id)?.series_id
+  const seriesOfCalendar = (id: string): string | undefined => state.upcoming[alias].find((event) => event.calendar_id === id)?.series_id
+  const seriesMembers = (series: string | undefined, fromTime: number): FixtureMeeting[] =>
+    state.meetings[alias]
+      .filter((meeting) => meeting.series_id === series && Date.parse(meeting.start_time) >= fromTime)
+      .sort((left, right) => Date.parse(left.start_time) - Date.parse(right.start_time) || left.id.localeCompare(right.id))
+  const anchorStart = (meetingId: string | undefined, calendarId: string | undefined): number => {
+    if (meetingId !== undefined) {
+      const meeting = state.meetings[alias].find((entry) => entry.id === meetingId)
+      return meeting === undefined ? Number.NEGATIVE_INFINITY : Date.parse(meeting.start_time)
+    }
+    if (calendarId !== undefined) {
+      const event = state.upcoming[alias].find((entry) => entry.calendar_id === calendarId)
+      return event === undefined ? Number.NEGATIVE_INFINITY : Date.parse(event.start_time)
+    }
+    return Number.NEGATIVE_INFINITY
+  }
   if (tool === "add_to_meeting_notes") {
     const meetingId = typeof args["meeting_id"] === "string" ? args["meeting_id"] : undefined
     const calendarId = typeof args["calendar_id"] === "string" ? args["calendar_id"] : undefined
@@ -732,18 +749,22 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     if (found.owner_outside_company && args["confirm_external"] !== true) {
       throw new Error(`UNAVAILABLE: fixture folder ${folderId} belongs outside the company and needs confirm_external`)
     }
-    const existing = account.rules.find(
-      (rule) =>
-        rule.folder_id === folderId &&
-        rule.scope === scope &&
-        rule.meeting_id === meetingId &&
-        rule.calendar_id === calendarId
-    )
+    const anchorSeries = meetingId !== undefined ? seriesOfMeeting(meetingId) : calendarId !== undefined ? seriesOfCalendar(calendarId) : undefined
+    const existing = account.rules.find((rule) => {
+      if (rule.folder_id !== folderId || rule.scope !== scope) return false
+      const ruleSeries = rule.meeting_id !== undefined ? seriesOfMeeting(rule.meeting_id) : rule.calendar_id !== undefined ? seriesOfCalendar(rule.calendar_id) : undefined
+      if (ruleSeries !== undefined && anchorSeries !== undefined) return ruleSeries === anchorSeries
+      return rule.meeting_id === meetingId && rule.calendar_id === calendarId
+    })
     if (existing !== undefined) {
       return { target: existing.rule_id, result: { outcome: "ok", rule_id: existing.rule_id, folder_id: folderId, scope, added_count: 0, already_on: true } }
     }
     const ruleId = `rule-${String(account.nextRule).padStart(2, "0")}`
     if (account.rules.some((rule) => rule.rule_id === ruleId)) throw new Error(`UNAVAILABLE: fixture rule id ${ruleId} already exists`)
+    const fromTime = scope === "all" ? Number.NEGATIVE_INFINITY : anchorStart(meetingId, calendarId)
+    const matching = anchorSeries === undefined ? (meetingId === undefined ? [] : [meetingId]) : seriesMembers(anchorSeries, fromTime).map((meeting) => meeting.id)
+    const beforeMembers = account.folder_members[folderId] ?? []
+    const newlyAdded = matching.filter((id) => !beforeMembers.includes(id))
     account.rules.push({
       rule_id: ruleId,
       folder_id: folderId,
@@ -751,12 +772,11 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
       starts_from: STARTS_FROM,
       ...(meetingId === undefined ? {} : { meeting_id: meetingId }),
       ...(calendarId === undefined ? {} : { calendar_id: calendarId }),
-      added: meetingId === undefined ? [] : [meetingId]
+      added: matching
     })
     account.nextRule += 1
-    if (meetingId !== undefined) {
-      const members = account.folder_members[folderId] ?? []
-      account.folder_members[folderId] = [...new Set([...members, meetingId])].sort()
+    if (matching.length > 0) {
+      account.folder_members[folderId] = [...new Set([...beforeMembers, ...matching])].sort()
     }
     return {
       target: ruleId,
@@ -765,7 +785,7 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
         rule_id: ruleId,
         folder_id: folderId,
         scope,
-        added_count: meetingId === undefined ? 0 : 1,
+        added_count: newlyAdded.length,
         starts_from: STARTS_FROM
       }
     }
@@ -787,15 +807,41 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     } else if (folderId !== undefined || meetingId !== undefined || calendarId !== undefined) {
       throw new Error("UNAVAILABLE: stop_adding_series_to_folder rule_id omits other ids")
     }
+    const requestSeries = meetingId !== undefined ? seriesOfMeeting(meetingId) : calendarId !== undefined ? seriesOfCalendar(calendarId) : undefined
     const rule =
       ruleId !== undefined
         ? account.rules.find((entry) => entry.rule_id === ruleId)
-        : account.rules.find(
-            (entry) =>
-              entry.folder_id === folderId &&
-              ((meetingId !== undefined && entry.meeting_id === meetingId) || (calendarId !== undefined && entry.calendar_id === calendarId))
-          )
-    if (rule === undefined) return { target: ruleId ?? folderId ?? "rule", result: { stopped: false, unchecked_count: 0 } }
+        : account.rules.find((entry) => {
+            if (entry.folder_id !== folderId) return false
+            const entrySeries = entry.meeting_id !== undefined ? seriesOfMeeting(entry.meeting_id) : entry.calendar_id !== undefined ? seriesOfCalendar(entry.calendar_id) : undefined
+            if (entrySeries !== undefined && requestSeries !== undefined) return entrySeries === requestSeries
+            return (meetingId !== undefined && entry.meeting_id === meetingId) || (calendarId !== undefined && entry.calendar_id === calendarId)
+          })
+    const targetSeries =
+      rule !== undefined
+        ? rule.meeting_id !== undefined
+          ? seriesOfMeeting(rule.meeting_id)
+          : rule.calendar_id !== undefined
+            ? seriesOfCalendar(rule.calendar_id)
+            : undefined
+        : requestSeries
+    if (rule === undefined) {
+      let removed = 0
+      if (past === "remove_all" && folderId !== undefined) {
+        const members = account.folder_members[folderId] ?? []
+        const keep = members.filter((id) => (targetSeries !== undefined ? seriesOfMeeting(id) !== targetSeries : true))
+        removed = members.length - keep.length
+        if (removed > 0) account.folder_members[folderId] = keep
+      }
+      return {
+        target: ruleId ?? folderId ?? "rule",
+        result: {
+          stopped: false,
+          ...(past === "remove_all" ? { removed_count: removed } : {}),
+          unchecked_count: 0
+        }
+      }
+    }
     account.rules = account.rules.filter((entry) => entry.rule_id !== rule.rule_id)
     let removed = 0
     const members = account.folder_members[rule.folder_id] ?? []
@@ -804,13 +850,8 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
       removed = members.length - keep.length
       account.folder_members[rule.folder_id] = keep
     } else if (past === "remove_all") {
-      const series = rule.meeting_id !== undefined
-        ? state.meetings[alias].find((meeting) => meeting.id === rule.meeting_id)?.series_id
-        : rule.calendar_id !== undefined
-          ? state.upcoming[alias].find((event) => event.calendar_id === rule.calendar_id)?.series_id
-          : undefined
       const inSeries = (meetingId: string): boolean => {
-        if (series !== undefined) return state.meetings[alias].find((meeting) => meeting.id === meetingId)?.series_id === series
+        if (targetSeries !== undefined) return seriesOfMeeting(meetingId) === targetSeries
         return rule.meeting_id === meetingId || rule.added.includes(meetingId)
       }
       const keep = members.filter((id) => !inSeries(id))

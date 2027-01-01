@@ -623,6 +623,72 @@ test("series remove_all removes only the selected series and keeps unrelated fol
   assert.deepEqual(removedAdded.state.accounts.work.folder_members["fol-01"], ["fixture-meeting-04"], "remove_added removes only meetings the rule added")
 })
 
+test("shared series filing covers every series meeting and remove_all works without a rule", async () => {
+  const state = createFixtureState()
+  const created = await callAdapter("create_folder", { name: "Fixture Shared Series" }, { state })
+  const folderId = (created.result as Record<string, unknown>)["folder_id"]
+  assert.equal(folderId, "fol-02")
+  const added = await callAdapter("add_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-03", scope: "all" }, { state })
+  assert.deepEqual(added.result, {
+    outcome: "added",
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "all",
+    added_count: 2,
+    starts_from: "2026-01-01T00:00:00Z"
+  })
+  assert.deepEqual(state.accounts.work.folder_members["fol-02"], ["fixture-meeting-03", "fixture-meeting-04"])
+  const sharedRule = state.accounts.work.rules.find((rule) => rule.rule_id === "rule-02")
+  assert.deepEqual(sharedRule, {
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "all",
+    starts_from: "2026-01-01T00:00:00Z",
+    meeting_id: "fixture-meeting-03",
+    added: ["fixture-meeting-03", "fixture-meeting-04"]
+  })
+
+  const beforeExisting = structuredClone(state)
+  const existing = await callAdapter("add_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-04", scope: "all" }, { state })
+  assert.deepEqual(existing.result, {
+    outcome: "ok",
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "all",
+    added_count: 0,
+    already_on: true
+  })
+  assert.deepEqual(existing.effects, [], "finding the shared rule recorded no second effect")
+  assert.deepEqual(state, beforeExisting, "finding the shared rule left the complete state unchanged")
+
+  await callAdapter("add_meeting_to_folder", { meeting_id: "fixture-meeting-01", folder_id: "fol-02" }, { state })
+  assert.deepEqual(state.accounts.work.folder_members["fol-02"], ["fixture-meeting-01", "fixture-meeting-03", "fixture-meeting-04"])
+  const stopped = await callAdapter("stop_adding_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-04", past_meetings: "keep" }, { state })
+  assert.equal((stopped.result as Record<string, unknown>)["rule_id"], "rule-02")
+  assert.equal((stopped.result as Record<string, unknown>)["stopped"], true)
+  assert.deepEqual(state.accounts.work.rules.map((rule) => rule.rule_id), ["rule-01"])
+  assert.deepEqual(state.accounts.work.folder_members["fol-02"], ["fixture-meeting-01", "fixture-meeting-03", "fixture-meeting-04"])
+
+  const beforeNoRule = structuredClone(state)
+  const removed = await callAdapter("stop_adding_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-03", past_meetings: "remove_all" }, { state })
+  assert.deepEqual(removed.result, { stopped: false, removed_count: 2, unchecked_count: 0 })
+  const expectedWork = structuredClone(beforeNoRule.accounts.work)
+  expectedWork.folder_members["fol-02"] = ["fixture-meeting-01"]
+  assert.deepEqual(state.accounts.work, expectedWork, "no-rule remove_all changed only the selected series memberships in that folder")
+  assert.deepEqual(state.accounts.personal, beforeNoRule.accounts.personal)
+  assert.deepEqual(state.meetings, beforeNoRule.meetings)
+  assert.deepEqual(state.upcoming, beforeNoRule.upcoming)
+  assert.deepEqual(state.scratchpad, beforeNoRule.scratchpad)
+  assert.deepEqual(removed.effects, [
+    {
+      operation: "wisprflow.stop_adding_series_to_folder",
+      account: "work",
+      target: "fol-02",
+      detail: { tool: "stop_adding_series_to_folder" }
+    }
+  ])
+})
+
 test("the effect and state-check helpers catch missing, double, wrong and stale claims", async () => {
   const initial = createFixtureState()
   const call = await callAdapter("rename_folder", WISPRFLOW_RAW_MUTATION_ARGUMENTS["rename_folder"] ?? {})
