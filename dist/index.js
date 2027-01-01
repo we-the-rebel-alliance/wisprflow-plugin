@@ -30764,10 +30764,16 @@ function summaryBreak(value, max) {
   if (space >= SUMMARY_MIN_BREAK) return space + 1;
   return safeCut(value, max);
 }
+function firstSummaryBreak(value, max) {
+  const chosen = summaryBreak(value, max);
+  let cut2 = chosen;
+  while (cut2 > 0 && /\s/u.test(value[cut2 - 1] ?? "")) cut2 -= 1;
+  return cut2 === 0 ? chosen : cut2;
+}
 function splitSummary(summary) {
-  const cleaned = cleanSummary(summary);
+  const cleaned = cleanSummary(summary).trim();
   if (cleaned.length <= SUMMARY_CHUNK) return { text: cleaned };
-  const firstEnd = summaryBreak(cleaned, SUMMARY_CHUNK);
+  const firstEnd = firstSummaryBreak(cleaned, SUMMARY_CHUNK);
   const text7 = cleaned.slice(0, firstEnd);
   const sections = [];
   let offset = firstEnd;

@@ -65,7 +65,19 @@ The plugin declares six sources: `wisprflow.meetings`, `wisprflow.meetings.list`
   to someone else and `transcript` only when the provider supplied `has_transcript: true`; the event text is the
   provider's summary, not the private notes or the transcript body, and `transcript` is a flag rather than a claim that
   the text is a transcript. Keep the meeting's share link when you present it. Times are UTC: convert each timestamp
-  with the viewer's own time zone, including daylight-saving boundaries, before showing local time.
+  with the viewer's own time zone, including daylight-saving boundaries, before showing local time. Where Node package
+  imports are available and the next-release entry is present (the published `v0.0.17` tarball does not include it
+  yet), `@we-the-rebel-alliance/wisprflow-plugin/answer` exports the read-only deterministic
+  `formatMeetingAnswer({ event, viewerTimeZone, transcript })` formatter. It uses the local Node runtime's `Intl`/ICU
+  tzdb for an accurate local date, local clock and UTC offset (never invented DST labels; fixed numeric offsets like
+  `-05:00` are refused, keeping IANA names and `UTC`), joins genuine ordered split summary sections without losing
+  separators, keeps only a genuine Wispr share link or the explicit unavailable line, and labels summary separately
+  from exact matching `view_transcript` text, with explicit unavailable and unsafe-input refusals. It makes no
+  provider call, screens secrets and directional/other controls, quotes untrusted text safely in rendered lines and
+  treats all text as data. A runtime without `Intl` returns `TIME_ZONE_UNAVAILABLE`; Code Mode cannot import the
+  package entry as is. Pass one unmodified `events_list` event and an explicit viewer IANA time zone; never infer
+  transcript text from the `transcript` flag or the summary. If the entry cannot be loaded,
+  follow these rules manually and still say when transcript text is unavailable.
 - `tools.wisprflow.events_list` with `list: "meetings"` reads the `wisprflow.meetings.list` snapshot: it answers up to
   50 recent meeting titles, newest first, for a view; it takes only `source`, `list` and `account`.
 - `tools.wisprflow.calendar_agenda` reads the `wisprflow.calendar` snapshot: it answers the next 24 hours of upcoming

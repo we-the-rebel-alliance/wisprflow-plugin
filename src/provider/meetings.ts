@@ -296,11 +296,23 @@ function summaryBreak(value: string, max: number): number {
   return safeCut(value, max)
 }
 
+/**
+ * The first chunk's break leaves every trailing separator whitespace for the next section: `makeEvent` trims `text`
+ * at both ends, so ending `text` with the whitespace before a section would silently drop that separator. The summary
+ * is trimmed before splitting because `makeEvent` also trims `text`, keeping short and long summaries consistent.
+ */
+function firstSummaryBreak(value: string, max: number): number {
+  const chosen = summaryBreak(value, max)
+  let cut = chosen
+  while (cut > 0 && /\s/u.test(value[cut - 1] ?? "")) cut -= 1
+  return cut === 0 ? chosen : cut
+}
+
 /** Split a meeting summary across `text` and `sections[]` when it exceeds the contract's 4,096-character `text` limit. */
 function splitSummary(summary: string | undefined): { readonly text: string; readonly sections?: readonly { readonly heading: string; readonly text: string }[] } {
-  const cleaned = cleanSummary(summary)
+  const cleaned = cleanSummary(summary).trim()
   if (cleaned.length <= SUMMARY_CHUNK) return { text: cleaned }
-  const firstEnd = summaryBreak(cleaned, SUMMARY_CHUNK)
+  const firstEnd = firstSummaryBreak(cleaned, SUMMARY_CHUNK)
   const text = cleaned.slice(0, firstEnd)
   const sections: { heading: string; text: string }[] = []
   let offset = firstEnd

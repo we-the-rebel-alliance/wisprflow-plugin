@@ -7,6 +7,7 @@ import { decodeBoundCursor, encodeBoundCursor } from "@we-the-rebel-alliance/plu
 import { EVENT_LIMITS, resultProblems, SourceError, type EventsListResult, type EventsOwner } from "@we-the-rebel-alliance/plugin-contract/events"
 import { findSource } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { acceptAnswer } from "@we-the-rebel-alliance/plugin-contract/read"
+import { formatMeetingAnswer } from "../../src/answer.ts"
 import { manifest, packageName } from "../../src/manifest.ts"
 import {
   listEvents,
@@ -165,25 +166,6 @@ test("each meeting is one event: attendees and a shared meeting's owner as actor
   })
 })
 
-/**
- * A worked fixed-viewer-zone example of an emitted UTC instant, with its offset, through the runtime's zone rules.
- * This only grounds the fixture timestamps; it is not plugin output and does not verify a model answer.
- */
-function viewerTime(iso: string, timeZone: string): { readonly local: string; readonly offset: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZoneName: "longOffset",
-  }).formatToParts(new Date(iso))
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? ""
-  return { local: `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`, offset: part("timeZoneName") }
-}
-
 test("meeting events keep UTC instants, share links, summary wording and transcript labels distinct for a fixed viewer-zone example across local-day and daylight-saving boundaries", async () => {
   const page = await list(wisprflow(10, BOUNDARY_MEETINGS))({ since: "2026-11-01", limit: 10 })
   const byId = new Map(page.events.map((event) => [event.external_id, event]))
@@ -205,16 +187,38 @@ test("meeting events keep UTC instants, share links, summary wording and transcr
   const occurred = (id: string) => String(byId.get(id)?.occurred_at)
   assert.equal(occurred("boundary-before"), "2026-11-01T05:30:00.000Z")
   assert.equal(occurred("boundary-after"), "2026-11-01T06:30:00.000Z")
-  // The worked example maps those emitted instants into a fixed viewer zone; the plugin itself emits UTC.
-  const before = viewerTime(occurred("boundary-before"), "America/New_York")
-  const after = viewerTime(occurred("boundary-after"), "America/New_York")
-  const localDay = viewerTime(occurred("boundary-local-day"), "America/New_York")
-  assert.deepEqual(before, { local: "2026-11-01 01:30", offset: "GMT-04:00" })
-  assert.deepEqual(after, { local: "2026-11-01 01:30", offset: "GMT-05:00" })
-  assert.equal(before.local, after.local, "the two sides of the daylight-saving change share a wall-clock time")
-  assert.notEqual(before.offset, after.offset, "the viewer offset follows the daylight-saving boundary")
+  // The shipped formatter maps those emitted UTC instants into the fixed viewer zone; the source itself stays UTC.
+  const formatted = (id: string) => {
+    const event = byId.get(id)
+    const meeting = BOUNDARY_MEETINGS.find((entry) => entry.id === id)
+    assert.ok(event !== undefined && meeting !== undefined, id)
+    const result = formatMeetingAnswer({
+      event,
+      viewerTimeZone: "America/New_York",
+      transcript: { source: "view_transcript", account: "work", meeting_id: id, text: meeting.transcript ?? "" },
+    })
+    if (!result.ok) throw new Error(`${id}: ${result.error.code}: ${result.error.what}`)
+    return result.answer
+  }
+  const before = formatted("boundary-before")
+  const after = formatted("boundary-after")
+  const localDay = formatted("boundary-local-day")
+  assert.deepEqual(
+    { date: before.localDate, time: before.localTime, offset: before.utcOffset },
+    { date: "2026-11-01", time: "01:30", offset: "UTC-04:00" },
+  )
+  assert.deepEqual(
+    { date: after.localDate, time: after.localTime, offset: after.utcOffset },
+    { date: "2026-11-01", time: "01:30", offset: "UTC-05:00" },
+  )
+  assert.equal(before.localTime, after.localTime, "the two sides of the daylight-saving change share a wall-clock time")
+  assert.notEqual(before.utcOffset, after.utcOffset, "the viewer offset follows the daylight-saving boundary")
   assert.equal(occurred("boundary-local-day"), "2026-11-02T03:30:00.000Z")
-  assert.deepEqual(localDay, { local: "2026-11-01 22:30", offset: "GMT-05:00" }, "the UTC date differs from the viewer's local day")
+  assert.deepEqual(
+    { date: localDay.localDate, time: localDay.localTime, offset: localDay.utcOffset },
+    { date: "2026-11-01", time: "22:30", offset: "UTC-05:00" },
+    "the UTC date differs from the viewer's local day",
+  )
 })
 
 test("labels come only from supplied flags, and private notes or transcript bodies never enter the event", async () => {
@@ -528,7 +532,8 @@ test("a long summary is preserved across text and sections, while a short summar
   assert.ok(boundaryEvent !== undefined)
   assert.equal(boundaryEvent.text.length, 3_500)
   assert.deepEqual(boundaryEvent.sections?.map((section) => section.heading), ["Summary (part 2)"])
-  assert.equal(`${boundaryEvent.text}\n${boundaryEvent.sections?.[0]?.text ?? ""}`, boundarySummary)
+  assert.equal(boundaryEvent.sections?.[0]?.text.startsWith("\n"), true, "the newline separator moves to the next section")
+  assert.equal(boundaryEvent.text + (boundaryEvent.sections?.map((section) => section.text).join("") ?? ""), boundarySummary)
 
   const hugeEvent = byId.get("m-huge")
   assert.ok(hugeEvent !== undefined)
@@ -540,6 +545,46 @@ test("a long summary is preserved across text and sections, while a short summar
 
   assert.equal(byId.has("m-secret"), false)
   assert.deepEqual(page.refused?.map((entry) => entry.external_id), ["m-secret"])
+})
+
+test("summary splits preserve separators across spaces, newlines, tabs, CRLF and multiple sections", async () => {
+  const summaries = [
+    `${"a".repeat(4_092)} no table.`,
+    `${"b".repeat(3_500)}\n${"c".repeat(2_499)}`,
+    `${"d".repeat(4_000)}\t${"e".repeat(1_000)}`,
+    `${"f".repeat(4_000)}\r\n${"g".repeat(1_000)}`,
+    `${"h".repeat(4_000)}  \n\t${"i".repeat(1_000)}`,
+    `  ${"j".repeat(4_100)} ${"k".repeat(4_500)}\n${"l".repeat(800)}  `,
+  ]
+  const meetings: Meeting[] = summaries.map((summary, index) => ({
+    id: `m-sep-${index}`,
+    title: `Separator ${index}`,
+    start_time: `2026-11-12T1${index}:00:00Z`,
+    summary,
+  }))
+  const page = await list(wisprflow(20, meetings))({ since: "2026-11-12", limit: 20 })
+  assert.equal(resultProblems(page, 20, MAX_BYTES).length, 0)
+  const byId = new Map(page.events.map((event) => [event.external_id, event]))
+  for (const [index, rawSummary] of summaries.entries()) {
+    const event = byId.get(`m-sep-${index}`)
+    assert.ok(event !== undefined, `m-sep-${index}`)
+    const expected = rawSummary.trim()
+    const joined = event.text + (event.sections?.map((section) => section.text).join("") ?? "")
+    assert.equal(joined, expected, `separator summary ${index} joins exactly`)
+    assert.equal(event.text, event.text.trim(), "the first chunk has no leading or trailing whitespace for makeEvent to trim")
+    assert.ok(event.text.length > 0 && event.text.length <= EVENT_LIMITS.text)
+    assert.deepEqual(
+      event.sections?.map((section) => section.heading),
+      Array.from({ length: event.sections?.length ?? 0 }, (_, part) => `Summary (part ${part + 2})`),
+      "section labels are ordered Summary (part N) rows",
+    )
+  }
+  assert.equal(byId.get("m-sep-0")?.text, `${"a".repeat(4_092)} no`)
+  assert.equal(byId.get("m-sep-0")?.sections?.[0]?.text, " table.")
+  assert.equal(byId.get("m-sep-1")?.sections?.[0]?.text.startsWith("\n"), true)
+  assert.equal(byId.get("m-sep-2")?.sections?.[0]?.text.startsWith("\t"), true)
+  assert.equal(byId.get("m-sep-3")?.sections?.[0]?.text.startsWith("\r\n"), true)
+  assert.equal(byId.get("m-sep-4")?.sections?.[0]?.text.startsWith("  \n\t"), true)
 })
 
 test("overflow summaries strip NUL bytes before splitting and screening, keep pairs intact, and preserve refusal order", async () => {

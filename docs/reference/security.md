@@ -78,7 +78,8 @@ meeting is never delivered.
 `status` and every failure reason go through the contract's `redactReason`: query values, bearer credentials, JWTs and
 token-shaped words are replaced, and the line is cut to 160 characters. Status and logs never carry a URL query string, a
 token or a credential. A page's `url` is the meeting's share link as the provider gave it; the plugin adds no token to
-it.
+it. The local answer formatter accepts only genuine `https://notes.wisprflow.ai/shared/...` links without userinfo or
+another authority (or renders the explicit unavailable line) and refuses directional override/isolate controls.
 
 ## Confirmation
 

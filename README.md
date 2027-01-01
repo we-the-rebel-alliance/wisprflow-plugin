@@ -56,6 +56,56 @@ else.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
 
+### Local answer formatter
+
+The development tree for the next release adds `@we-the-rebel-alliance/wisprflow-plugin/answer`, a read-only
+deterministic formatter for one `events_list` event, built to `dist/answer.js`. The published `v0.0.17` tarball does not
+contain this entry or `dist/answer.js` yet.
+
+```js
+import { formatMeetingAnswer } from "@we-the-rebel-alliance/wisprflow-plugin/answer"
+
+const result = formatMeetingAnswer({
+  event, // one unmodified wisprflow meeting event from events_list, including account alias, ids and occurred_at
+  viewerTimeZone: "America/New_York",
+  transcript: {
+    source: "view_transcript",
+    account: event.account,
+    meeting_id: event.external_id,
+    text: "exact text returned by the vendor view_transcript read",
+  },
+})
+```
+
+`result.ok` is `true` with `result.answer.text` showing the local date, local clock and UTC offset (never the raw UTC
+`occurred_at` timestamp), plus structured fields including `occurredAtUtc`, share link, summary and transcript, or
+`false` with an explicit `INVALID_TIME_ZONE`, `TIME_ZONE_UNAVAILABLE`,
+`INVALID_EVENT`, `INVALID_UTC_TIMESTAMP` or `UNSAFE_INPUT` error. The formatter requires a local Node runtime with
+full ICU time-zone data: it uses `Intl.DateTimeFormat` and the runtime's bundled tzdb as the authoritative IANA oracle,
+does not embed static zone rules, and does not invent DST labels; the UTC offset is the runtime's accurate offset,
+including daylight saving where that zone observes it. It was verified here with Node 24.22.3 and ICU tzdb `2026e`
+(for example `America/Vancouver` `2026-12-25T07:30:00.000Z` is 00:30 `UTC-07:00`, and historical `Asia/Almaty` uses
+its then-current offset). Fixed numeric offset zones such as `-05:00`, `+05:30` or `-0500` are refused even where
+Node's `Intl` accepts them; only genuine IANA names and `UTC` are accepted. Another runtime without `Intl` or its tzdb
+returns explicit `TIME_ZONE_UNAVAILABLE`, never a guessed time. Code Mode cannot import this package entry as is; use
+the entry only where Node package imports are available, and otherwise apply the shipped guidance manually.
+
+The event must be one unmodified `wisprflow` `meeting` event with matching `external_id` and `ids.meetingId`, valid
+UTC `occurred_at`, account alias, genuine ordered `Summary (part N)` section rows and, when present, a genuine
+`https://notes.wisprflow.ai/shared/...` share URL. Long summaries split by `events_list` across `text` and `sections[]`
+are joined in order, keeping separator whitespace at the split boundary; malformed rows, out-of-order or mislabelled
+sections and non-Wispr or userinfo share links are refused. Missing share links keep the explicit unavailable wording.
+Input and transcript strings are screened with the plugin's existing secret guard, all directional override/isolate
+controls (such as U+202E) and other unsafe controls are refused across every emitted field, and unsafe text is never
+echoed or logged. Accepted untrusted text is JSON-quoted in the rendered lines so a newline cannot forge a
+`Transcript (view_transcript)` or other label, while the structured `summary.text` and `transcript.text` fields
+preserve the exact original text. `Summary (not a transcript)` is always labelled separately from `Transcript
+(view_transcript)`, which appears only when `source`, `account` and `meeting_id` all match the event; missing,
+wrong-source, conflicting and empty sources render an explicit `Transcript: unavailable (...)` line and never infer
+transcript text from the `transcript` label or summary. The formatter makes no provider or network call, takes no
+action on untrusted text and writes nothing. The skills reference this entry where the host can load the next-release
+package entry.
+
 ## Contract
 
 - **For:** people and teams whose meetings Wispr Flow's Notetaker records, and the apps and automations that read
@@ -68,8 +118,9 @@ else.
   calendar agenda and its eight typed writes alone.
 - **Publishes:** the release `v0.0.17` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
-  `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
-  plugin-contract v0. Nothing is published to npm.
+  `SHA256SUMS`. The published `v0.0.17` tag installs the committed `dist/index.js`, skills and assets, whose manifest
+  is at `capabilities.version` 2 on plugin-contract v0. The `./answer` entry and `dist/answer.js` are in the development
+  tree for the next release, not in the published `v0.0.17` tarball. Nothing is published to npm.
 - **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`
   in `package-lock.json`; OpenCode's plugin API and SDK
   2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported target, `tested` empty
