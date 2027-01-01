@@ -5,9 +5,17 @@
 import "../support/data-home.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { isTrustedSyntheticFixture, syntheticProviderFixture, type SyntheticEffectInput, type SyntheticProviderContext, type SyntheticProviderFixtureSpec } from "@we-the-rebel-alliance/plugin-contract/conformance"
+import {
+  isTrustedSyntheticFixture,
+  syntheticProviderFixture,
+  type SyntheticEffectInput,
+  type SyntheticProviderContext,
+  type SyntheticProviderFixture,
+  type SyntheticProviderFixtureSpec
+} from "@we-the-rebel-alliance/plugin-contract/conformance"
 import { manifest } from "../../src/manifest.ts"
 import { canonicalJson, effectProblems, stateProblems } from "../conformance/fixture-checks.ts"
+import { createFixtureHost } from "../conformance/fixture-host.ts"
 import {
   callWisprFlowMcp,
   createFixture,
@@ -207,6 +215,156 @@ test("fixture factory controls stay opt-in, reject authority fields and validate
   assert.equal(isTrustedSyntheticFixture(withStatus), true)
 })
 
+test("createFixture rejects mismatched, zero-input, plain and uncertain factories over an immutable pre-factory expectation", async () => {
+  const rejected: readonly [string, (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture, RegExp][] = [
+    [
+      "another plugin",
+      () => syntheticProviderFixture({ plugin: "other" }),
+      /plugin/
+    ],
+    [
+      "zero inputs",
+      (spec) => syntheticProviderFixture({ ...spec, inputs: {} }),
+      /inputs/
+    ],
+    [
+      "zero fields",
+      () => syntheticProviderFixture({ plugin: manifest.plugin.name }),
+      /accounts/
+    ],
+    [
+      "changed state",
+      (spec) => syntheticProviderFixture({ ...spec, state: {} }),
+      /state/
+    ],
+    [
+      "changed expected effects",
+      (spec) => syntheticProviderFixture({ ...spec, expectedEffects: {} }),
+      /expectedEffects/
+    ],
+    [
+      "plain object",
+      () => ({ ...wisprflowSyntheticFixture }) as SyntheticProviderFixture,
+      /trusted/
+    ],
+    [
+      "no value",
+      () => undefined as unknown as SyntheticProviderFixture,
+      /trusted/
+    ],
+    [
+      "undeclared uncertain",
+      (spec) => syntheticProviderFixture({ ...spec, uncertain: { method: "commit_notes_append" } }),
+      /uncertain/
+    ]
+  ]
+  for (const [label, factory, pattern] of rejected) {
+    assert.throws(() => createFixture(factory), pattern, label)
+  }
+  for (const mutate of [
+    (spec: SyntheticProviderFixtureSpec) => {
+      ;(spec as unknown as Record<string, unknown>)["plugin"] = "other"
+    },
+    (spec: SyntheticProviderFixtureSpec) => {
+      ;(spec as unknown as Record<string, unknown>)["answerAsk"] = () => "deny"
+    },
+    (spec: SyntheticProviderFixtureSpec) => {
+      const mcp = (spec as unknown as Record<string, unknown>)["mcp"] as Record<string, unknown>
+      mcp["call"] = async () => undefined
+    }
+  ]) {
+    assert.throws(
+      () =>
+        createFixture((spec) => {
+          mutate(spec)
+          return syntheticProviderFixture(spec)
+        }),
+      Error,
+      "a factory cannot mutate the frozen spec data or callbacks"
+    )
+  }
+
+  const specs: SyntheticProviderFixtureSpec[] = []
+  const fixtures = [0, 1].map(() =>
+    createFixture((spec) => {
+      specs.push(spec)
+      return syntheticProviderFixture(spec)
+    })
+  )
+  const firstSpec = specs[0] as unknown as Record<string, unknown>
+  const secondSpec = specs[1] as unknown as Record<string, unknown>
+  assert.ok(firstSpec !== undefined && secondSpec !== undefined)
+  const firstFixture = fixtures[0]
+  const secondFixture = fixtures[1]
+  assert.ok(firstFixture !== undefined && secondFixture !== undefined)
+  assert.notEqual(firstFixture, secondFixture, "independent factory calls return independent trusted fixtures")
+  assert.notEqual(firstSpec, secondSpec, "each factory call receives its own captured spec")
+  assert.notEqual(firstSpec["state"], secondSpec["state"], "each spec carries its own independent state")
+  assert.equal(canonicalJson(firstFixture), canonicalJson(secondFixture), "both instances expose identical fixture data")
+  assert.equal(canonicalJson(firstSpec), canonicalJson(secondSpec), "both specs carry identical full expectations")
+  for (const spec of [firstSpec, secondSpec]) {
+    assert.equal(Object.isFrozen(spec), true, "the spec is frozen before the factory runs")
+    assert.equal(Object.isFrozen(spec["state"]), true, "the spec state is deep-frozen")
+    assert.equal(Object.isFrozen(spec["inputs"]), true, "the spec inputs are deep-frozen")
+    assert.equal(Object.isFrozen(spec["expectedEffects"]), true, "the spec expectedEffects are deep-frozen")
+    assert.equal(Object.isFrozen(spec["mcp"]), true, "the spec mcp declaration is frozen")
+    assert.equal((spec["mcp"] as Record<string, unknown>)["call"], callWisprFlowMcp)
+    assert.equal(spec["answerAsk"], wisprflowAnswerAsk)
+  }
+  assert.equal(firstSpec["answerAsk"], secondSpec["answerAsk"], "instances share the same answerAsk callback identity")
+  assert.equal(
+    (firstSpec["mcp"] as Record<string, unknown>)["call"],
+    (secondSpec["mcp"] as Record<string, unknown>)["call"],
+    "instances share the same mcp.call callback identity"
+  )
+  assert.equal(
+    canonicalJson((firstSpec["mcp"] as Record<string, unknown>)["tools"]),
+    canonicalJson((secondSpec["mcp"] as Record<string, unknown>)["tools"]),
+    "instances declare the same MCP tools"
+  )
+  assert.equal(firstFixture.plugin, manifest.plugin.name)
+  assert.equal(isTrustedSyntheticFixture(firstFixture), true)
+  assert.equal(isTrustedSyntheticFixture(secondFixture), true)
+
+  const runCall = async (spec: Record<string, unknown>, text: string) => {
+    const state = createFixtureState()
+    const effects: SyntheticEffectInput[] = []
+    const call = (spec["mcp"] as { readonly call: typeof callWisprFlowMcp }).call
+    const result = await call(
+      { server: "wisprflow-work", account: "work", tool: "add_to_meeting_notes", arguments: { meeting_id: "fixture-meeting-01", text } },
+      {
+        state: state as unknown as Record<string, unknown>,
+        account: "work",
+        credentials: { work: "synthetic-wisprflow-work", personal: "synthetic-wisprflow-personal" },
+        recordEffect(effect) {
+          effects.push(effect)
+        }
+      }
+    )
+    return { result, effects, note: state.accounts.work.notes["fixture-meeting-01"] }
+  }
+  const firstCall = await runCall(firstSpec, "## Captured callback instance one")
+  const secondCall = await runCall(secondSpec, "## Captured callback instance one")
+  assert.deepEqual(firstCall, secondCall, "the mcp.call callbacks behave identically across independent instances")
+  assert.deepEqual(firstCall.effects, [
+    { operation: "wisprflow.add_to_meeting_notes", account: "work", target: "fixture-meeting-01", detail: { tool: "add_to_meeting_notes" } }
+  ])
+  for (const probe of ["normal", "approval", "repeat", "uncertain"] as const) {
+    assert.equal(
+      (firstSpec["answerAsk"] as typeof wisprflowAnswerAsk)({ action: "wisprflow.commit_notes_append", resources: ["*"], probe }),
+      "approve"
+    )
+    assert.equal(
+      (secondSpec["answerAsk"] as typeof wisprflowAnswerAsk)({ action: "wisprflow.commit_notes_append", resources: ["*"], probe }),
+      "approve"
+    )
+  }
+  assert.equal(
+    (firstSpec["answerAsk"] as typeof wisprflowAnswerAsk)({ action: "wisprflow.commit_notes_append", resources: ["*"], probe: "refusal" }),
+    "deny"
+  )
+})
+
 test("the fixture lists all 26 vendor tools with the manifest's eight mutation classifications", () => {
   const declared = Object.keys(manifest.methods)
     .filter((method) => method.startsWith("mcp:"))
@@ -264,7 +422,17 @@ test("the adapter rejects wrong servers, aliases, tools, extra arguments and wro
     ["unknown_tool", {}, {}],
     ["add_to_meeting_notes", { ...(WISPRFLOW_RAW_MUTATION_ARGUMENTS["add_to_meeting_notes"] ?? {}), rogue: "x" }, {}],
     ["add_to_meeting_notes", { meeting_id: "fixture-meeting-02" }, {}],
+    ["add_to_meeting_notes", { meeting_id: "fixture-personal-01", text: "Wrong alias target" }, {}],
+    ["add_to_meeting_notes", { meeting_id: "fixture-meeting-unknown", text: "Unknown meeting" }, {}],
+    ["add_to_meeting_notes", { calendar_id: "fixture-calendar-unknown", text: "Unknown calendar" }, {}],
+    ["edit_meeting_notes", { meeting_id: "fixture-personal-01", old_text: "Fixture", new_text: "Changed" }, {}],
     ["edit_meeting_notes", { meeting_id: "fixture-meeting-02", old_text: "fixture", new_text: 42 }, {}],
+    ["add_meeting_to_folder", { meeting_id: "fixture-personal-01", folder_id: "fol-01" }, {}],
+    ["remove_meeting_from_folder", { meeting_id: "fixture-meeting-unknown", folder_id: "fol-01" }, {}],
+    ["add_series_to_folder", { folder_id: "fol-01", calendar_id: "fixture-calendar-unknown", scope: "all" }, {}],
+    ["add_series_to_folder", { folder_id: "fol-01", meeting_id: "fixture-personal-01", scope: "all" }, {}],
+    ["stop_adding_series_to_folder", { folder_id: "fol-01", meeting_id: "fixture-personal-01", past_meetings: "keep" }, {}],
+    ["stop_adding_series_to_folder", { folder_id: "fol-01", calendar_id: "fixture-calendar-unknown", past_meetings: "keep" }, {}],
     ["create_folder", { folder_id: "fol-01", name: "wrong payload" }, {}],
     ["rename_folder", { folder_id: "fol-01" }, {}],
     ["stop_adding_series_to_folder", { rule_id: "rule-01", folder_id: "fol-01", past_meetings: "keep" }, {}],
@@ -328,6 +496,17 @@ test("the adapter preserves caller values, isolates personal routing and separat
   assert.equal(canonicalJson(personal.state.accounts.work), canonicalJson(initial.accounts.work))
   assert.match(personal.state.accounts.personal.notes["fixture-personal-01"] ?? "", /Fixture personal appended\.$/)
 
+  const calendarNote = await callAdapter("add_to_meeting_notes", { calendar_id: "fixture-calendar-01", text: "Fixture calendar note." })
+  assert.equal(calendarNote.state.accounts.work.notes["fixture-calendar-01"], "Fixture calendar note.")
+  assert.deepEqual(calendarNote.effects, [
+    {
+      operation: "wisprflow.add_to_meeting_notes",
+      account: "work",
+      target: "fixture-calendar-01",
+      detail: { tool: "add_to_meeting_notes" }
+    }
+  ])
+
   const repeated = await callAdapter("add_meeting_to_folder", { meeting_id: "fixture-meeting-03", folder_id: "fol-01" })
   assert.deepEqual(repeated.effects, [], "an already-present membership is a no-op with no effect")
   assert.equal((repeated.result as Record<string, unknown>)["already_in_folder"], true)
@@ -365,4 +544,82 @@ test("the fixture answerAsk approves ordinary, approval, repeat and uncertain pr
   for (const probe of ["normal", "approval", "repeat", "uncertain"] as const) {
     assert.equal(wisprflowAnswerAsk({ action: "wisprflow.commit_notes_append", resources: ["*"], probe }), "approve")
   }
+})
+
+
+test("the fixture host records every ordered attempt, refused and wrong-alias calls, and preserves explicit null input", async () => {
+  const fixture = createFixtureHost()
+  const tools = await fixture.host.tools()
+  const tool = (id: string) => {
+    const found = tools.find((entry) => entry.id === id)
+    if (found === undefined) throw new Error(`the fixture host has no tool ${id}`)
+    return found
+  }
+  const call = (id: string, input: unknown) => tool(id).execute(input, {})
+  await call("wisprflow-work_search_meetings", {})
+  await assert.rejects(() => call("wisprflow-work_add_to_meeting_notes", { meeting_id: "fixture-personal-01", text: "Foreign meeting" }), /UNAVAILABLE:/)
+  await assert.rejects(
+    () => call("wisprflow-personal_add_to_meeting_notes", { meeting_id: "fixture-meeting-01", text: "Foreign meeting" }),
+    /UNAVAILABLE:/
+  )
+  await assert.rejects(() => call("wisprflow-work_search_meetings", null), /UNAVAILABLE:/)
+  await assert.rejects(() => call("wisprflow-work_rename_folder", { folder_id: "missing-folder", name: "Wrong target" }), /UNAVAILABLE:/)
+  await call("wisprflow-work_rename_folder", { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" })
+
+  assert.deepEqual(
+    fixture.calls,
+    [
+      { alias: "work", server: "wisprflow-work", tool: "search_meetings", input: {}, ok: true },
+      {
+        alias: "work",
+        server: "wisprflow-work",
+        tool: "add_to_meeting_notes",
+        input: { meeting_id: "fixture-personal-01", text: "Foreign meeting" },
+        ok: false,
+        error: "UNAVAILABLE: fixture work has no meeting fixture-personal-01"
+      },
+      {
+        alias: "personal",
+        server: "wisprflow-personal",
+        tool: "add_to_meeting_notes",
+        input: { meeting_id: "fixture-meeting-01", text: "Foreign meeting" },
+        ok: false,
+        error: "UNAVAILABLE: fixture personal has no meeting fixture-meeting-01"
+      },
+      {
+        alias: "work",
+        server: "wisprflow-work",
+        tool: "search_meetings",
+        input: null,
+        ok: false,
+        error: "UNAVAILABLE: the fixture call arguments must be an object"
+      },
+      {
+        alias: "work",
+        server: "wisprflow-work",
+        tool: "rename_folder",
+        input: { folder_id: "missing-folder", name: "Wrong target" },
+        ok: false,
+        error: "UNAVAILABLE: the fixture has no folder missing-folder"
+      },
+      {
+        alias: "work",
+        server: "wisprflow-work",
+        tool: "rename_folder",
+        input: { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" },
+        ok: true
+      }
+    ],
+    "the host traces every ordered attempt with refusals and explicit null preserved"
+  )
+  assert.equal(fixture.calls[3]?.input, null, "an explicit null input is not rewritten as an empty object")
+  assert.deepEqual(
+    fixture.searches.map((entry) => entry.input),
+    [{}, null],
+    "search attempts keep the same ordered inputs including null"
+  )
+  assert.equal(fixture.effects.length, 1, "only the one successful change recorded an effect")
+  assert.deepEqual(fixture.effects[0]?.input, { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" })
+  assert.equal(fixture.state.accounts.work.folders[0]?.name, "Fixture Pilot Renamed Trace")
+  assert.equal(fixture.state.accounts.personal.folders[0]?.name, "Fixture Personal")
 })

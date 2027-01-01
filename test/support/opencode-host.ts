@@ -41,11 +41,25 @@ interface HostClient {
     }): Promise<{ output?: unknown }>
   }
   readonly permission: {
-    list(input: { sessionID: string }): Promise<readonly { id: string; action?: string; resources?: readonly string[] }[]>
+    list(input: { sessionID: string }): Promise<
+      readonly {
+        readonly id: string
+        readonly sessionID: string
+        readonly action: string
+        readonly resources: readonly string[]
+        readonly save?: readonly string[]
+        readonly metadata?: Readonly<Record<string, unknown>>
+        readonly source?: Readonly<Record<string, unknown>>
+        readonly message?: string
+      }[]
+    >
     reply(input: { sessionID: string; requestID: string; decision: string; message?: string }): Promise<void>
   }
   readonly skill: {
     list(input: { location: { directory: string } }): Promise<{ data: readonly { id?: string; name?: string; content?: string }[] }>
+  }
+  readonly mcp: {
+    list(input: { location: { directory: string } }): Promise<{ data: readonly { name?: string; status?: { status?: string } }[] }>
   }
   close(): Promise<void>
 }
@@ -63,6 +77,8 @@ export async function startWisprFlowHost<F extends { readonly host: Host } = Ret
   readonly options?: Readonly<Record<string, unknown>>
   /** Expose the fake host's tool entries to the contract tool transform so raw MCP wrappers can be exercised. */
   readonly exposeHostTools?: boolean
+  /** Reuse one OpenCode storage directory for a durable reopen instead of allocating a fresh one. */
+  readonly storageKey?: string
 }): Promise<{
   readonly client: HostClient
   readonly directory: string
@@ -71,7 +87,7 @@ export async function startWisprFlowHost<F extends { readonly host: Host } = Ret
   close(): Promise<void>
 }> {
   const fake = options.fake ?? (fakeHost() as unknown as F)
-  const base = join(options.root, `opencode-${++sequence}`)
+  const base = join(options.root, options.storageKey ?? `opencode-${++sequence}`)
   const directory = join(base, "work")
   const config = join(base, "config")
   mkdirSync(directory, { recursive: true })

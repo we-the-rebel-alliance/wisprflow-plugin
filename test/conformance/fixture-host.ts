@@ -18,7 +18,7 @@ export interface FixtureAttempt {
   readonly alias: string
   readonly server: string
   readonly tool: string
-  readonly input: Readonly<Record<string, unknown>>
+  readonly input: unknown
   ok: boolean
   error?: string | undefined
 }
@@ -26,7 +26,7 @@ export interface FixtureAttempt {
 export interface FixtureEffectRecord {
   readonly alias: string
   readonly tool: string
-  readonly input: Readonly<Record<string, unknown>>
+  readonly input: unknown
   readonly effect: SyntheticEffectInput
 }
 
@@ -34,7 +34,7 @@ export interface FixtureHost {
   readonly host: Host
   readonly state: FixtureState
   readonly calls: FixtureAttempt[]
-  readonly searches: { readonly alias: string; readonly input: Readonly<Record<string, unknown>> }[]
+  readonly searches: { readonly alias: string; readonly input: unknown }[]
   readonly effects: FixtureEffectRecord[]
   resetState(): void
   resetEvidence(): void
@@ -52,32 +52,39 @@ export function createFixtureHost(options: FixtureHostOptions = {}): FixtureHost
     personal: options.credentials?.personal ?? "synthetic-wisprflow-personal"
   }
   const calls: FixtureAttempt[] = []
-  const searches: { readonly alias: string; readonly input: Readonly<Record<string, unknown>> }[] = []
+  const searches: { readonly alias: string; readonly input: unknown }[] = []
   const effects: FixtureEffectRecord[] = []
+  const cloneInput = (value: unknown): unknown => {
+    try {
+      return structuredClone(value)
+    } catch {
+      return value
+    }
+  }
   const serverOf = (alias: string) => accountName(manifest.plugin.name, alias)
   const fixtureTools: readonly ToolInfo[] = WISPRFLOW_FIXTURE_ALIASES.flatMap((alias) =>
     WISPRFLOW_MCP_TOOLS.map((tool) => ({
       id: `${serverOf(alias)}_${tool.name}`,
       async execute(input: unknown): Promise<unknown> {
-        const args = structuredClone((input ?? {}) as Record<string, unknown>)
+        const inputValue = cloneInput(input)
         const attempt: FixtureAttempt = {
           alias,
           server: serverOf(alias),
           tool: tool.name,
-          input: args,
+          input: inputValue,
           ok: false
         }
         calls.push(attempt)
-        if (tool.name === "search_meetings") searches.push({ alias, input: args })
+        if (tool.name === "search_meetings") searches.push({ alias, input: inputValue })
         try {
           const result = await callWisprFlowMcp(
-            { server: serverOf(alias), account: alias, tool: tool.name, arguments: args },
+            { server: serverOf(alias), account: alias, tool: tool.name, arguments: inputValue as Record<string, unknown> },
             {
               state: state as unknown as Record<string, unknown>,
               account: alias,
               credentials: { work: credentialIds.work, personal: credentialIds.personal },
               recordEffect(effect) {
-                effects.push({ alias, tool: tool.name, input: args, effect })
+                effects.push({ alias, tool: tool.name, input: inputValue, effect })
               }
             }
           )

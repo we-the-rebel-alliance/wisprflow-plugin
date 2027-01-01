@@ -182,31 +182,42 @@ not model this plugin's MCP server status and credential connection shape. Actua
 `test/conformance/synthetic-fixture.ts` exports `createFixture(factory = syntheticProviderFixture, controls?)` (and an
 opt-in controls-only overload) and the trusted `wisprflowSyntheticFixture`. The fixture is built only through the
 public `syntheticProviderFixture` factory, and a caller may inject the matching public factory so the fixture and
-`runConformance` share one trusted identity. Newer-kit `options` and `mcpStatus` controls are opt-in: they are omitted
-by default, authority options (`access`, `accounts`, `allowUntestedHost`, `execution`) are refused, and the pinned
-v0.8.3 factory ignores the extra fields without widening permissions. The synthetic state holds two independent
-accounts, `work` and `personal`, with notes, folders, folder membership, series rules, meetings, upcoming events and
-Scratchpad notes. `WISPRFLOW_MCP_TOOLS` lists all 26 vendor tools and marks exactly the eight manifest mutation tools
-as mutating. Sixteen independent `expectedEffects` entries cover all eight action commits and all eight raw MCP
-mutations with an exact operation, account, target and before/after transition.
+`runConformance` share one trusted identity. Before calling the factory, `createFixture` captures a deep-frozen,
+independent full expectation of the fixture data, callbacks and MCP declarations; freezes the spec it hands over; and
+after the factory returns rejects a non-trusted, mismatched, zero-input, plain, callback-changed or undeclared
+uncertain result. Newer-kit `options` and `mcpStatus` controls are opt-in: they are omitted by default, authority
+options (`access`, `accounts`, `allowUntestedHost`, `execution`) are refused, and the pinned v0.8.3 factory ignores
+the extra fields without widening permissions. The synthetic state holds two independent accounts, `work` and
+`personal`, with notes, folders, folder membership, series rules, meetings, upcoming events and Scratchpad notes.
+`WISPRFLOW_MCP_TOOLS` lists all 26 vendor tools and marks exactly the eight manifest mutation tools as mutating.
+Sixteen independent `expectedEffects` entries cover all eight action commits and all eight raw MCP mutations with an
+exact operation, account, target and before/after transition. Mutations require an existing meeting or calendar target
+owned by the calling alias, so foreign-account and unknown targets are refused without an effect.
 
-`test/conformance/fixture-host.ts` exposes the same adapter as a provider `Host` and records every call attempt
-separately from the effects the adapter records only when state changed. `test/unit/synthetic-fixture.test.ts` checks
-the trusted factory identity, opt-in controls, 26 tool classifications, the 16 expected effects, every action commit
-and raw mutation through the adapter with independent result/effect/state checks, caller-value preservation, personal
-isolation, no-op attempt/effect separation, wrong aliases, foreign servers, unknown tools, extra arguments, wrong
-payloads and negative effect/state controls. `test/host/synthetic-fixture.test.ts` byte-checks the packed
-`dist/index.js` entry (`sha256:3e38ee98591db9e9e512694be6856379fb385f528d84371e06eadc3a0dcabafe`) and the
-`dist/answer.js` formatter (`sha256:ae31a8f778b1fc0f01e5b67525d6a8c3e0445db75db1f6b3edd9a4337278db69`), then drives
-the built entry in the embedded OpenCode 2.6.7 host over the real RPC and permission doors. It proves every action
-preview writes nothing, a declined ask or deny rule makes zero provider attempts, an approved ask runs one exact write
-and effect, a completed plan replay returns the same answer with zero additional attempts or effects, and personal
-state is isolated. It also exercises the eight raw MCP mutation wrappers through the contract's registered guard and
-real host ask/approval/decline prompts, validates dynamic `accounts_add` and `accounts_remove` through the complete
-alias lists and sibling identities, and proves nonempty `events_list` pages continue across fresh host restarts while
-rejecting a wrong alias (`CURSOR_INVALID`) and a swapped owner (`ACCOUNT_MISMATCH`) with no lost ids. The cursor test
-also renders the structured UTC event through the checked `./answer` entry to retain the local-time display and the
-structured `occurredAtUtc` field from #74.
+`test/conformance/fixture-host.ts` exposes the same adapter as a provider `Host` and records every ordered call attempt
+before dispatch, including refused attempts and explicit `null` input, separately from the effects the adapter records
+only when state changed. `test/unit/synthetic-fixture.test.ts` checks the trusted factory identity and immutable
+pre-factory expectation across independent instances, opt-in controls, 26 tool classifications, the 16 expected
+effects, every action commit and raw mutation through the adapter with independent result/effect/state checks,
+caller-value preservation, personal isolation, no-op attempt/effect separation, wrong aliases, foreign servers,
+unknown tools, extra arguments, foreign/unknown meeting and calendar targets, wrong payloads and negative
+effect/state controls. `test/host/synthetic-fixture.test.ts` byte-checks the packed `dist/index.js` entry
+(`sha256:3e38ee98591db9e9e512694be6856379fb385f528d84371e06eadc3a0dcabafe`) and the `dist/answer.js` formatter
+(`sha256:ae31a8f778b1fc0f01e5b67525d6a8c3e0445db75db1f6b3edd9a4337278db69`), then drives the built entry in the
+embedded OpenCode 2.6.7 host over the real RPC and permission doors. Its permission responder asserts every exact
+action, alias, resource list, input, decision and awaited reply, propagates wrong-row or reply errors, and proves zero
+provider dispatch until a grant; generated preview, commit and raw answers are compared as complete independent
+objects with negative controls for wrong fields and wrong rename and series-removal counts. The host tests prove every
+action preview writes nothing, a declined ask or deny rule makes zero provider attempts, an approved ask runs one
+exact ordered write trace and effect, a completed plan replay returns the same answer with zero additional attempts or
+effects, and personal state is isolated. They also exercise the eight raw MCP mutation wrappers through the contract's
+registered guard and real host ask/approval/decline prompts, validate dynamic `accounts_add` and `accounts_remove`
+across fresh permission sessions, full alias lists, status state, real host MCP registrations and durable host
+reopens, and prove nonempty filtered `events_list` pages preserve the original `since` filter and continue across
+fresh host restarts, with a terminal cursor still valid after a wrong-owner rejection (`ACCOUNT_MISMATCH`) and separate
+wrong-alias (`CURSOR_INVALID`) refusals making zero provider searches. The cursor test also renders the structured UTC
+event through the checked `./answer` entry to retain the local-time display and the structured `occurredAtUtc` field
+from #74.
 
 Pinned plugin-contract v0.8.3 has no newer-kit `options`/`mcpStatus` fields and no model-free activation for the
 generic `runConformance`/`t1` worker. These direct fixture and embedded-host tests do not run that worker or claim a
@@ -217,8 +228,8 @@ follows:
 | v0.0.16 gap | Method | Local evidence | Generic status |
 |---|---|---|---|
 | `T1.synthetic-fixture` x 1 | provider fixture | `test/unit/synthetic-fixture.test.ts` trusted factory and `test/host/synthetic-fixture.test.ts` byte-checked host run | not run through pinned worker |
-| `T1.cursor-persistence` x 1 | `events_list` | `test/host/synthetic-fixture.test.ts` two nonempty pages across restart, wrong alias/owner rejection, no lost ids | not run through pinned worker |
-| `T1.rpc-confirmation` x 1 | `accounts_remove` | `test/host/synthetic-fixture.test.ts` dynamic add, declined and approved remove, complete alias lists and sibling identities | not run through pinned worker |
+| `T1.cursor-persistence` x 1 | `events_list` | `test/host/synthetic-fixture.test.ts` filtered nonempty pages across restart, terminal cursor after owner rejection, wrong alias/owner zero-attempt refusals, no lost ids | not run through pinned worker |
+| `T1.rpc-confirmation` x 1 | `accounts_remove` | `test/host/synthetic-fixture.test.ts` dynamic add, declined and approved remove, full listings, status state, host registrations, durable reopens and sibling identities | not run through pinned worker |
 | `T1.rpc-confirmation` x 1 | `commit_notes_append` | `test/host/synthetic-fixture.test.ts` preview, declined ask, deny rule, approved ask and exact effect/state | not run through pinned worker |
 | `T1.rpc-confirmation` x 1 | `commit_notes_edit` | `test/host/synthetic-fixture.test.ts` preview, declined ask, deny rule, approved ask and exact effect/state | not run through pinned worker |
 | `T1.rpc-confirmation` x 1 | `commit_folder_create` | `test/host/synthetic-fixture.test.ts` preview, declined ask, deny rule, approved ask and exact effect/state | not run through pinned worker |

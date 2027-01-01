@@ -14,13 +14,12 @@ import { after, test } from "node:test"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { manifest, packageName, version } from "../../src/manifest.ts"
 import { canonicalJson, effectProblems } from "../conformance/fixture-checks.ts"
-import { createFixtureHost, type FixtureHost } from "../conformance/fixture-host.ts"
+import { createFixtureHost, type FixtureAttempt, type FixtureHost } from "../conformance/fixture-host.ts"
 import {
   WISPRFLOW_FIXTURE_NOW,
   WISPRFLOW_RAW_MUTATION_ARGUMENTS,
   WISPRFLOW_RAW_MUTATION_TOOLS,
-  wisprflowSyntheticFixture,
-  type FixtureState
+  wisprflowSyntheticFixture
 } from "../conformance/synthetic-fixture.ts"
 import { HOST_VERSION, rpcRefusal, startWisprFlowHost } from "../support/opencode-host.ts"
 import { until } from "../support/until.ts"
@@ -34,6 +33,26 @@ const OPEN = [{ action: "*", resource: "*", effect: "allow" }] as const
 after(() => rmSync(ROOT, { recursive: true, force: true }))
 
 type Host = Awaited<ReturnType<typeof startWisprFlowHost>>
+type PermissionDecision = "once" | "reject"
+interface PermissionRow {
+  readonly id: string
+  readonly sessionID: string
+  readonly action: string
+  readonly resources: readonly string[]
+  readonly save?: readonly string[]
+  readonly metadata?: Readonly<Record<string, unknown>>
+  readonly source?: Readonly<Record<string, unknown>>
+  readonly message?: string
+}
+interface ExpectedPermission {
+  readonly action: string
+  readonly resources: readonly string[]
+  readonly decision: PermissionDecision
+  readonly metadataKeys: readonly string[]
+  readonly input: Readonly<Record<string, unknown>> | ((input: Readonly<Record<string, unknown>>) => void)
+  readonly alias?: string
+  readonly metadataCheck?: (metadata: Readonly<Record<string, unknown>>) => void
+}
 
 const rpc = (host: Host, method: string, sessionID: string, input: Readonly<Record<string, unknown>>) =>
   host.client.rpc.call({ rpcID: "wisprflow", method, input: { sessionID, input }, location: { directory: host.directory } })
@@ -43,28 +62,79 @@ async function allowSession(host: Host, permissions: readonly Record<string, unk
   return session.id
 }
 
-/** Answer every permission ask on one session with one decision and count the replies. */
-function answerPermissions(host: Host, sessionID: string, decision: "once" | "reject"): { readonly replied: () => number; stop(): Promise<void> } {
+function assertPermissionRow(row: PermissionRow, expected: ExpectedPermission, sessionID: string): void {
+  assert.equal(row.sessionID, sessionID, "the permission row belongs to another session")
+  assert.equal(row.action, expected.action, "the permission action differs from the expected method")
+  assert.deepEqual(row.resources, expected.resources, "the permission resources differ from the expected resources")
+  assert.equal(row.message, undefined, "the permission row carries an unexpected message")
+  assert.equal(row.save, undefined, "the permission request offered an unexpected saved answer")
+  assert.equal(row.source?.["type"], "tool", "the permission source is not the tool door")
+  const metadata = row.metadata
+  assert.ok(typeof metadata === "object" && metadata !== null && !Array.isArray(metadata), "the permission row lacks metadata")
+  const metadataRecord = metadata as Record<string, unknown>
+  assert.deepEqual(Object.keys(metadataRecord).sort(), [...expected.metadataKeys].sort(), "the permission metadata keys differ")
+  expected.metadataCheck?.(metadataRecord)
+  const input = metadataRecord["input"]
+  assert.ok(typeof input === "object" && input !== null && !Array.isArray(input), "the permission metadata input is not an object")
+  const inputRecord = input as Record<string, unknown>
+  if (typeof expected.input === "function") expected.input(inputRecord)
+  else assert.deepEqual(inputRecord, expected.input, "the permission input differs from the expected arguments")
+  if (expected.alias !== undefined) {
+    for (const resource of expected.resources) {
+      if (resource !== "*") assert.ok(resource.startsWith(`${expected.alias}:`), `resource ${resource} names another account than ${expected.alias}`)
+    }
+  }
+}
+
+/** Answer exactly the expected permission asks on one session, refusing unknown rows and propagating every error. */
+function answerPermissions(
+  host: Pick<Host, "client">,
+  sessionID: string,
+  expectations: readonly ExpectedPermission[],
+  beforeReply?: (expectation: ExpectedPermission, row: PermissionRow, index: number) => void
+): { readonly replied: () => number; stop(): Promise<void> } {
   let done = false
+  let failure: Error | undefined
   let replied = 0
+  let next = 0
   const seen = new Set<string>()
   const loop = (async () => {
     while (!done) {
+      let rows: readonly PermissionRow[]
       try {
-        const rows = await host.client.permission.list({ sessionID })
-        for (const row of rows) {
-          if (seen.has(row.id)) continue
-          seen.add(row.id)
-          replied += 1
+        rows = await host.client.permission.list({ sessionID })
+      } catch (error) {
+        failure ??= error instanceof Error ? error : new Error(`the permission list failed: ${String(error)}`)
+        done = true
+        break
+      }
+      for (const row of rows) {
+        if (seen.has(row.id)) continue
+        try {
+          const expected = expectations[next]
+          if (expected === undefined) throw new Error(`${sessionID}: unexpected permission ask ${JSON.stringify(row)}`)
+          assertPermissionRow(row, expected, sessionID)
+          beforeReply?.(expected, row, next)
           await host.client.permission.reply({
             sessionID,
             requestID: row.id,
-            decision,
-            ...(decision === "reject" ? { message: "Synthetic person declined." } : {})
+            decision: expected.decision,
+            ...(expected.decision === "reject" ? { message: "Synthetic person declined." } : {})
           })
+          seen.add(row.id)
+          next += 1
+          replied += 1
+        } catch (error) {
+          failure ??= error instanceof Error ? error : new Error(`the permission reply failed: ${String(error)}`)
+          // Refuse the pending ask so the blocked call ends; the original assertion error is still thrown by stop().
+          try {
+            await host.client.permission.reply({ sessionID, requestID: row.id, decision: "reject", message: "Permission fixture error." })
+          } catch {
+            // Keep the first error.
+          }
+          done = true
+          break
         }
-      } catch {
-        // The permission list can be briefly unavailable while the ask is being recorded.
       }
       if (!done) await sleep(5)
     }
@@ -73,7 +143,12 @@ function answerPermissions(host: Host, sessionID: string, decision: "once" | "re
     replied: () => replied,
     async stop() {
       done = true
-      await loop.catch(() => undefined)
+      await loop
+      if (failure !== undefined) throw failure
+      if (next !== expectations.length) throw new Error(`${sessionID}: expected ${expectations.length} permission asks, saw ${next}`)
+      if (replied !== expectations.length) throw new Error(`${sessionID}: answered ${replied} permission asks, expected ${expectations.length}`)
+      const leftover = await host.client.permission.list({ sessionID })
+      if (leftover.length > 0) throw new Error(`${sessionID}: permission asks remain pending: ${JSON.stringify(leftover)}`)
     }
   }
 }
@@ -115,110 +190,538 @@ function fixtureExpected(method: string) {
   return expected
 }
 
-function hostOutputProblems(actionId: string, input: Readonly<Record<string, unknown>>, output: Readonly<Record<string, unknown>>): string[] {
+const AUDIENCE_FIXTURE_PILOT = "Private folder \"Fixture Pilot\" (id fol-01), owned by Wispr Flow (work); only the account owner can see it."
+const AUDIENCE_NEW_FOLDER = "Only the account owner can see a new folder until the person adds a meeting to it or shares it."
+
+interface ExpectedPreview {
+  readonly method: string
+  readonly output: Readonly<Record<string, unknown>>
+  readonly changes: readonly string[]
+  readonly trust: "untrusted"
+}
+
+const EXPECTED_PREVIEWS: Readonly<Record<string, ExpectedPreview>> = {
+  "wisprflow.notes-append": {
+    method: "commit_notes_append",
+    output: {
+      account: "work",
+      meeting_id: "fixture-meeting-01",
+      text: 45,
+      added_text: "## Action append\n\nFixture action append text.",
+      trust: "untrusted"
+    },
+    changes: [
+      "Append 45 characters to the end of the notes of the meeting fixture-meeting-01.",
+      "The exact text being added: \"## Action append Fixture action append text.\" (also in output.added_text).",
+      "Existing text is not changed; resending the same text is a no-op (already_present: true), and the text appears on the person's devices after sync.",
+      "This change is local to the account and has no undo action in this plugin."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.notes-edit": {
+    method: "commit_notes_edit",
+    output: {
+      account: "work",
+      meeting_id: "fixture-meeting-01",
+      replaced: 19,
+      written: 27,
+      old_text: "Fixture meeting one",
+      new_text: "Fixture meeting one renamed",
+      trust: "untrusted"
+    },
+    changes: [
+      "Replace 19 characters with 27 in the notes of the meeting fixture-meeting-01.",
+      "The exact old text: \"Fixture meeting one\" (also in output.old_text).",
+      "The exact new text: \"Fixture meeting one renamed\" (also in output.new_text).",
+      "The old passage is expected to appear only once in the notes; a simultaneous edit in the app keeps the last save.",
+      "This change is local to the account and has no undo action in this plugin."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.folder-create": {
+    method: "commit_folder_create",
+    output: {
+      account: "work",
+      name: "Fixture Created Folder Action",
+      audience: AUDIENCE_NEW_FOLDER,
+      trust: "untrusted"
+    },
+    changes: [
+      "Create a new folder named \"Fixture Created Folder Action\".",
+      `Audience: ${AUDIENCE_NEW_FOLDER}`,
+      "The folder stays private to the account owner; the plugin cannot share it or invite anyone.",
+      "This change is local and has no undo action in this plugin."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.folder-rename": {
+    method: "commit_folder_rename",
+    output: {
+      account: "work",
+      folder_id: "fol-01",
+      folder_name: "Fixture Pilot",
+      audience: AUDIENCE_FIXTURE_PILOT,
+      name: "Fixture Pilot Renamed Action",
+      trust: "untrusted"
+    },
+    changes: [
+      "Rename the folder \"Fixture Pilot\" (id fol-01) to \"Fixture Pilot Renamed Action\".",
+      `Audience: ${AUDIENCE_FIXTURE_PILOT}`,
+      "The folder keeps its meetings, its description and its people.",
+      "This action has no undo action in this plugin; the folder can be renamed back manually in Wispr Flow if needed."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.folder-add-meeting": {
+    method: "commit_folder_add_meeting",
+    output: {
+      account: "work",
+      meeting_id: "fixture-meeting-01",
+      folder_id: "fol-01",
+      folder_name: "Fixture Pilot",
+      audience: AUDIENCE_FIXTURE_PILOT,
+      trust: "untrusted"
+    },
+    changes: [
+      "Add the meeting fixture-meeting-01 to the folder \"Fixture Pilot\" (id fol-01).",
+      `Audience: ${AUDIENCE_FIXTURE_PILOT}`,
+      "Only the account owner can see this folder, so adding the meeting does not share it.",
+      "The meeting stays in every other folder it is already in; adding it again is a no-op (already_in_folder: true).",
+      "This action is not reversible: wisprflow.folder-remove-meeting takes it out again; who has read it has read it."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.folder-remove-meeting": {
+    method: "commit_folder_remove_meeting",
+    output: {
+      account: "work",
+      meeting_id: "fixture-meeting-03",
+      folder_id: "fol-01",
+      folder_name: "Fixture Pilot",
+      audience: AUDIENCE_FIXTURE_PILOT,
+      trust: "untrusted"
+    },
+    changes: [
+      "Take the meeting fixture-meeting-03 out of the folder \"Fixture Pilot\" (id fol-01).",
+      `Audience: ${AUDIENCE_FIXTURE_PILOT}`,
+      "The meeting and its notes are kept, along with every other folder it is in; only its place in this private folder is removed.",
+      "This removal has no undo action claim in this plugin; if the folder still allows filing, wisprflow.folder-add-meeting can file the meeting there again when the person asks."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.folder-add-series": {
+    method: "commit_folder_add_series",
+    output: {
+      account: "work",
+      folder_id: "fol-01",
+      folder_name: "Fixture Pilot",
+      audience: AUDIENCE_FIXTURE_PILOT,
+      scope: "all",
+      meeting_id: "fixture-meeting-01",
+      trust: "untrusted"
+    },
+    changes: [
+      "File the series of the meeting fixture-meeting-01 in the folder \"Fixture Pilot\" (id fol-01) with scope all: every past and future meeting in the series.",
+      `Audience: ${AUDIENCE_FIXTURE_PILOT}`,
+      "Only the account owner can see this folder, so this rule does not share the meetings.",
+      "It files the matching existing meetings now and keeps filing each new recording of the series there automatically; Wispr Flow can widen the scope in its result, and the commit reports the actual scope, added_count, incomplete and incomplete_reason.",
+      "This action is irreversible: it has no undo action in this plugin, and stopping the series later cannot restore the previous rule or the meetings it filed."
+    ],
+    trust: "untrusted"
+  },
+  "wisprflow.folder-remove-series": {
+    method: "commit_folder_remove_series",
+    output: {
+      account: "work",
+      stopped: true,
+      past_meetings: "keep",
+      rule_id: "rule-01",
+      folder_id: "fol-01",
+      folder_name: "Fixture Pilot",
+      audience: AUDIENCE_FIXTURE_PILOT,
+      scope: "from_this",
+      starts_from: "2026-01-01T00:00:00Z",
+      trust: "untrusted"
+    },
+    changes: [
+      "Stop adding new meetings of the series rule rule-01 for the folder \"Fixture Pilot\" (id fol-01) (scope from_this, starts_from 2026-01-01T00:00:00Z).",
+      `Audience: ${AUDIENCE_FIXTURE_PILOT}`,
+      "Meetings already in the folder stay and keep their current audience.",
+      "Only the user's own rule ends: other people's rules and their meetings stay; if Wispr Flow has no such rule the commit answers stopped: false, and meetings whose calendar cannot be read are left as unchecked_count.",
+      "This action is irreversible: it has no undo action in this plugin, and filing the series again later creates a new rule that cannot restore the previous rule or the meetings it removed."
+    ],
+    trust: "untrusted"
+  }
+}
+
+const EXPECTED_COMMIT_OUTPUTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  "wisprflow.notes-append": { account: "work", meeting_id: "fixture-meeting-01", text: 45, outcome: "ok", trust: "untrusted" },
+  "wisprflow.notes-edit": {
+    account: "work",
+    meeting_id: "fixture-meeting-01",
+    replaced: 19,
+    written: 27,
+    outcome: "ok",
+    trust: "untrusted"
+  },
+  "wisprflow.folder-create": { account: "work", folder_id: "fol-02", name: "Fixture Created Folder Action", outcome: "ok", trust: "untrusted" },
+  "wisprflow.folder-rename": {
+    account: "work",
+    folder_id: "fol-01",
+    name: "Fixture Pilot Renamed Action",
+    outcome: "ok",
+    trust: "untrusted"
+  },
+  "wisprflow.folder-add-meeting": {
+    account: "work",
+    meeting_id: "fixture-meeting-01",
+    folder_id: "fol-01",
+    outcome: "ok",
+    trust: "untrusted"
+  },
+  "wisprflow.folder-remove-meeting": {
+    account: "work",
+    meeting_id: "fixture-meeting-03",
+    folder_id: "fol-01",
+    outcome: "ok",
+    trust: "untrusted"
+  },
+  "wisprflow.folder-add-series": {
+    account: "work",
+    folder_id: "fol-01",
+    rule_id: "rule-02",
+    meeting_id: "fixture-meeting-01",
+    scope: "all",
+    added_count: 1,
+    outcome: "added",
+    trust: "untrusted"
+  },
+  "wisprflow.folder-remove-series": {
+    account: "work",
+    rule_id: "rule-01",
+    starts_from: "2026-01-01T00:00:00Z",
+    folder_id: "fol-01",
+    scope: "from_this",
+    stopped: true,
+    removed_count: 0,
+    unchecked_count: 0,
+    past_meetings: "keep",
+    trust: "untrusted"
+  }
+}
+
+const EXPECTED_RAW_RESULTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  add_to_meeting_notes: { output: { outcome: "ok", meeting_id: "fixture-meeting-02" } },
+  edit_meeting_notes: { output: { outcome: "ok", meeting_id: "fixture-meeting-02", replaced: 19, written: 30 } },
+  create_folder: { output: { outcome: "ok", folder_id: "fol-02", name: "Fixture Created Folder Raw" } },
+  rename_folder: { output: { outcome: "ok", folder_id: "fol-01", name: "Fixture Pilot Renamed Raw" } },
+  add_meeting_to_folder: { output: { outcome: "ok", meeting_id: "fixture-meeting-02", folder_id: "fol-01" } },
+  remove_meeting_from_folder: { output: { outcome: "ok", meeting_id: "fixture-meeting-04", folder_id: "fol-01" } },
+  add_series_to_folder: {
+    output: {
+      outcome: "added",
+      rule_id: "rule-02",
+      folder_id: "fol-01",
+      scope: "all",
+      added_count: 1,
+      starts_from: "2026-01-01T00:00:00Z"
+    }
+  },
+  stop_adding_series_to_folder: {
+    output: {
+      stopped: true,
+      rule_id: "rule-01",
+      folder_id: "fol-01",
+      scope: "from_this",
+      starts_from: "2026-01-01T00:00:00Z",
+      removed_count: 0,
+      unchecked_count: 0
+    }
+  }
+}
+
+const EXPECTED_COMMIT_RESOURCES: Readonly<Record<string, readonly string[]>> = {
+  "wisprflow.notes-append": ["work:add_to_meeting_notes"],
+  "wisprflow.notes-edit": ["work:edit_meeting_notes"],
+  "wisprflow.folder-create": ["work:create_folder"],
+  "wisprflow.folder-rename": ["work:rename_folder", "work:list_folders"],
+  "wisprflow.folder-add-meeting": ["work:add_meeting_to_folder", "work:list_folders"],
+  "wisprflow.folder-remove-meeting": ["work:remove_meeting_from_folder", "work:list_folders"],
+  "wisprflow.folder-add-series": ["work:add_series_to_folder", "work:list_folders"],
+  "wisprflow.folder-remove-series": ["work:stop_adding_series_to_folder", "work:list_series_rules", "work:list_folders"]
+}
+
+const EXPECTED_READ_CALLS: Readonly<Record<string, readonly (readonly [string, Readonly<Record<string, unknown>>])[]>> = {
+  "wisprflow.notes-append": [],
+  "wisprflow.notes-edit": [],
+  "wisprflow.folder-create": [],
+  "wisprflow.folder-rename": [["list_folders", {}]],
+  "wisprflow.folder-add-meeting": [["list_folders", {}]],
+  "wisprflow.folder-remove-meeting": [["list_folders", {}]],
+  "wisprflow.folder-add-series": [["list_folders", {}]],
+  "wisprflow.folder-remove-series": [
+    ["list_series_rules", {}],
+    ["list_folders", {}]
+  ]
+}
+
+function exactProblems(label: string, actual: unknown, expected: unknown): string[] {
+  if (canonicalJson(actual) === canonicalJson(expected)) return []
+  return [`${label} differs from the independent expected answer: expected ${canonicalJson(expected)}, got ${canonicalJson(actual)}`]
+}
+
+function previewProblems(actionId: string, plan: unknown): string[] {
+  const expected = EXPECTED_PREVIEWS[actionId]
+  if (expected === undefined) return [`no expected preview was declared for ${actionId}`]
+  if (typeof plan !== "object" || plan === null || Array.isArray(plan)) return [`the ${actionId} preview is not an object`]
+  const record = plan as Record<string, unknown>
   const problems: string[] = []
-  const expect = (condition: boolean, message: string) => {
-    if (!condition) problems.push(message)
+  if (canonicalJson(Object.keys(record).sort()) !== canonicalJson(["changes", "method", "output", "planId", "trust"])) {
+    problems.push(`the ${actionId} preview has unexpected keys ${Object.keys(record).sort().join(", ")}`)
   }
-  expect(output["account"] === "work", "output account differs from the committed account")
-  expect(output["trust"] === "untrusted", "output trust is not untrusted")
-  if (actionId === "wisprflow.notes-append") {
-    expect(output["meeting_id"] === input["meeting_id"], "append output names another meeting")
-    expect(output["text"] === String(input["text"]).length, "append output character count differs")
-    expect(output["outcome"] === "ok", "append output outcome differs")
-  } else if (actionId === "wisprflow.notes-edit") {
-    expect(output["meeting_id"] === input["meeting_id"], "edit output names another meeting")
-    expect(output["replaced"] === String(input["old_text"]).length, "edit output replaced count differs")
-    expect(output["written"] === String(input["new_text"]).length, "edit output written count differs")
-    expect(output["outcome"] === "ok", "edit output outcome differs")
-  } else if (actionId === "wisprflow.folder-create") {
-    expect(output["folder_id"] === "fol-02", "create output names the wrong folder")
-    expect(output["name"] === input["name"], "create output name differs")
-  } else if (actionId === "wisprflow.folder-rename") {
-    expect(output["folder_id"] === input["folder_id"], "rename output names another folder")
-    expect(output["name"] === input["name"], "rename output name differs")
-  } else if (actionId === "wisprflow.folder-add-meeting" || actionId === "wisprflow.folder-remove-meeting") {
-    expect(output["meeting_id"] === input["meeting_id"], "folder meeting output names another meeting")
-    expect(output["folder_id"] === input["folder_id"], "folder meeting output names another folder")
-    expect(output["outcome"] === "ok", "folder meeting output outcome differs")
-  } else if (actionId === "wisprflow.folder-add-series") {
-    expect(output["folder_id"] === input["folder_id"], "series add output names another folder")
-    expect(output["meeting_id"] === input["meeting_id"], "series add output names another meeting")
-    expect(output["scope"] === input["scope"], "series add output scope differs")
-    expect(output["rule_id"] === "rule-02", "series add output names the wrong rule")
-    expect(output["added_count"] === 1, "series add output count differs")
-  } else if (actionId === "wisprflow.folder-remove-series") {
-    expect(output["stopped"] === true, "series remove did not stop")
-    expect(output["rule_id"] === input["rule_id"], "series remove output names another rule")
-    expect(output["folder_id"] === "fol-01", "series remove output names another folder")
-    expect(output["past_meetings"] === input["past_meetings"], "series remove output past_meetings differs")
-    expect(output["removed_count"] === 0, "series remove keep removed meetings")
-  }
-  const action = manifest.actions.find((entry) => entry.id === actionId)
-  assert.ok(action !== undefined, actionId)
-  const checked = inlineOutputSchema(action.output)
-  assert.equal(checked.problem, undefined, `${actionId} output schema`)
-  const verdict = checked.check?.(output)
-  expect(verdict?.ok === true, `${actionId} output does not fit its schema`)
+  if (typeof record["planId"] !== "string" || record["planId"].length === 0) problems.push(`the ${actionId} preview has no planId`)
+  problems.push(
+    ...exactProblems(
+      `the ${actionId} preview`,
+      { method: record["method"], output: record["output"], changes: record["changes"], trust: record["trust"] },
+      expected
+    )
+  )
   return problems
 }
 
-function rawResultProblems(
-  tool: string,
-  args: Readonly<Record<string, unknown>>,
-  result: unknown,
-  before: FixtureState,
-  after: FixtureState
-): string[] {
-  if (typeof result !== "object" || result === null || Array.isArray(result)) return ["raw result is not an object"]
-  const output = (result as { readonly output?: unknown }).output
-  if (typeof output !== "object" || output === null || Array.isArray(output)) return ["raw result lacks output"]
-  const answer = output as Record<string, unknown>
-  const problems: string[] = []
-  const expect = (condition: boolean, message: string) => {
-    if (!condition) problems.push(message)
-  }
-  const work = after.accounts.work
-  if (tool === "add_to_meeting_notes" || tool === "edit_meeting_notes") {
-    expect(answer["outcome"] === "ok", "note outcome differs")
-    expect(answer["meeting_id"] === args["meeting_id"], "note result names another meeting")
-    const target = String(args["meeting_id"])
-    if (tool === "add_to_meeting_notes") {
-      expect(work.notes[target] === `${before.accounts.work.notes[target] ?? ""}\n${String(args["text"])}`, "raw append state differs")
-    } else {
-      expect(answer["replaced"] === String(args["old_text"]).length, "raw edit replaced count differs")
-      expect(answer["written"] === String(args["new_text"]).length, "raw edit written count differs")
-      expect(work.notes[target] === (before.accounts.work.notes[target] ?? "").replace(String(args["old_text"]), String(args["new_text"])), "raw edit state differs")
-    }
-  } else if (tool === "create_folder") {
-    expect(answer["outcome"] === "ok", "create folder outcome differs")
-    expect(answer["name"] === args["name"], "create folder name differs")
-    expect(work.folders.some((entry) => entry.id === answer["folder_id"] && entry.name === args["name"]), "created raw folder is absent")
-  } else if (tool === "rename_folder") {
-    expect(answer["outcome"] === "ok", "rename folder outcome differs")
-    expect(answer["folder_id"] === args["folder_id"], "rename folder id differs")
-    expect(work.folders.find((entry) => entry.id === args["folder_id"])?.name === args["name"], "raw rename state differs")
-  } else if (tool === "add_meeting_to_folder" || tool === "remove_meeting_from_folder") {
-    expect(answer["outcome"] === "ok", "folder meeting outcome differs")
-    expect(answer["meeting_id"] === args["meeting_id"], "folder meeting id differs")
-    expect(answer["folder_id"] === args["folder_id"], "folder id differs")
-    const members = work.folder_members[String(args["folder_id"])] ?? []
-    expect(tool === "add_meeting_to_folder" ? members.includes(String(args["meeting_id"])) : !members.includes(String(args["meeting_id"])), "raw folder membership differs")
-  } else if (tool === "add_series_to_folder") {
-    expect(answer["outcome"] === "added", "series add outcome differs")
-    expect(answer["rule_id"] === "rule-02", "series add rule id differs")
-    expect(answer["folder_id"] === args["folder_id"], "series add folder id differs")
-    expect(answer["scope"] === args["scope"], "series add scope differs")
-    expect(answer["added_count"] === 1, "series add count differs")
-    expect(work.rules.some((rule) => rule.rule_id === "rule-02"), "raw added rule is absent")
-  } else if (tool === "stop_adding_series_to_folder") {
-    expect(answer["stopped"] === true, "series stop did not stop")
-    expect(answer["rule_id"] === args["rule_id"], "series stop rule id differs")
-    expect(answer["removed_count"] === 0, "series stop keep removed meetings")
-    expect(!work.rules.some((rule) => rule.rule_id === args["rule_id"]), "stopped raw rule remains")
-  }
+function hostOutputProblems(actionId: string, output: Readonly<Record<string, unknown>>): string[] {
+  const expected = EXPECTED_COMMIT_OUTPUTS[actionId]
+  if (expected === undefined) return [`no expected commit output was declared for ${actionId}`]
+  const problems = exactProblems(`the ${actionId} commit output`, output, expected)
+  const action = manifest.actions.find((entry) => entry.id === actionId)
+  if (action === undefined) return [...problems, `the manifest has no action ${actionId}`]
+  const checked = inlineOutputSchema(action.output)
+  if (checked.problem !== undefined) problems.push(`${actionId} output schema problem: ${checked.problem}`)
+  const verdict = checked.check?.(output)
+  if (verdict?.ok !== true) problems.push(`${actionId} output does not fit its schema`)
   return problems
 }
+
+function rawResultProblems(tool: string, result: unknown): string[] {
+  const expected = EXPECTED_RAW_RESULTS[tool]
+  if (expected === undefined) return [`no expected raw result was declared for ${tool}`]
+  return exactProblems(`the ${tool} raw result`, result, expected)
+}
+
+function expectedAttempts(calls: readonly (readonly [string, Readonly<Record<string, unknown>>])[]): FixtureAttempt[] {
+  return calls.map(([tool, input]) => ({ alias: "work", server: "wisprflow-work", tool, input: structuredClone(input), ok: true }))
+}
+
+function commitPermission(actionId: string, decision: PermissionDecision, planId: string, changes?: readonly string[]): ExpectedPermission {
+  const preview = EXPECTED_PREVIEWS[actionId]
+  const resources = EXPECTED_COMMIT_RESOURCES[actionId]
+  if (preview === undefined || resources === undefined) throw new Error(`no expected permission was declared for ${actionId}`)
+  return {
+    action: `wisprflow.${preview.method}`,
+    resources,
+    decision,
+    alias: "work",
+    metadataKeys: ["input"],
+    input(value) {
+      assert.deepEqual(
+        Object.keys(value).sort(),
+        changes === undefined ? ["account", "planId"] : ["account", "changes", "planId"],
+        `the ${actionId} permission input keys differ`
+      )
+      assert.equal(value["account"], "work", `the ${actionId} permission input names another account`)
+      assert.equal(value["planId"], planId, `the ${actionId} permission input names another plan`)
+      if (changes !== undefined) {
+        assert.equal(typeof value["changes"], "string", `the ${actionId} permission input lacks its changes`)
+        assert.deepEqual(JSON.parse(String(value["changes"])), changes, `the ${actionId} permission changes differ from the preview`)
+      }
+    }
+  }
+}
+
+function rawPermission(tool: string, decision: PermissionDecision, args: Readonly<Record<string, unknown>>): ExpectedPermission {
+  // The contract's ask summary collapses line breaks in a one-line value; every other raw argument is unchanged.
+  const permissionInput =
+    tool === "add_to_meeting_notes"
+      ? { ...args, text: "## Raw append Fixture raw append text." }
+      : structuredClone(args)
+  return {
+    action: `wisprflow-work_${tool}`,
+    resources: ["*"],
+    decision,
+    metadataKeys: ["input", "required"],
+    input: permissionInput,
+    metadataCheck(metadata) {
+      assert.equal(metadata["required"], true, `the ${tool} raw permission did not require a fresh answer`)
+    }
+  }
+}
+
+function accountsRemovePermission(decision: PermissionDecision): ExpectedPermission {
+  return {
+    action: "wisprflow.accounts_remove",
+    resources: ["default:*"],
+    decision,
+    alias: "default",
+    metadataKeys: ["input"],
+    input: { account: "default", alias: "fixturetemp" }
+  }
+}
+
+test("the permission responder rejects wrong rows, unexpected asks and reply errors without swallowing them", async () => {
+  const row = (overrides: Partial<PermissionRow> = {}): PermissionRow => ({
+    id: "per_1",
+    sessionID: "ses_1",
+    action: "wisprflow.commit_notes_append",
+    resources: ["work:add_to_meeting_notes"],
+    metadata: { input: { account: "work", planId: "plan-1" } },
+    source: { type: "tool", id: "rpc:1", messageID: "msg_rpc" },
+    ...overrides
+  })
+  const fakeHost = (
+    rows: readonly PermissionRow[],
+    options: { readonly listError?: Error; readonly replyError?: Error; readonly holdReply?: Promise<void> } = {}
+  ) => {
+    const pending = new Map(rows.map((entry) => [entry.id, entry]))
+    const replies: { readonly requestID: string; readonly decision: string; readonly message?: string }[] = []
+    const host = {
+      client: {
+        permission: {
+          async list() {
+            if (options.listError !== undefined) throw options.listError
+            return [...pending.values()]
+          },
+          async reply(input: { readonly requestID: string; readonly decision: string; readonly message?: string }) {
+            replies.push(input)
+            if (options.holdReply !== undefined) await options.holdReply
+            if (options.replyError !== undefined) throw options.replyError
+            pending.delete(input.requestID)
+          }
+        }
+      }
+    } as unknown as Pick<Host, "client">
+    return { host, replies, pending }
+  }
+  const expectation = (overrides: Partial<ExpectedPermission> = {}): ExpectedPermission => ({
+    action: "wisprflow.commit_notes_append",
+    resources: ["work:add_to_meeting_notes"],
+    decision: "once",
+    alias: "work",
+    metadataKeys: ["input"],
+    input: { account: "work", planId: "plan-1" },
+    ...overrides
+  })
+
+  let releaseReply: (() => void) | undefined
+  const held = new Promise<void>((resolve) => {
+    releaseReply = resolve
+  })
+  const success = fakeHost([row()], { holdReply: held })
+  let beforeReplyRows = 0
+  const successResponder = answerPermissions(success.host, "ses_1", [expectation()], (_expected, _row, index) => {
+    beforeReplyRows += index + 1
+  })
+  await until("the permission reply was sent", async () => (success.replies.length > 0 ? true : undefined), 5_000)
+  let stopped = false
+  const stopping = successResponder.stop().then(() => {
+    stopped = true
+  })
+  await sleep(20)
+  assert.equal(stopped, false, "stop resolved before the awaited reply succeeded")
+  releaseReply?.()
+  await stopping
+  assert.equal(successResponder.replied(), 1)
+  assert.equal(beforeReplyRows, 1)
+  assert.equal(success.replies[0]?.decision, "once")
+  assert.equal(success.pending.size, 0)
+
+  const wrongAction = fakeHost([row({ action: "wisprflow.commit_notes_edit" })])
+  await assert.rejects(async () => {
+    const responder = answerPermissions(wrongAction.host, "ses_1", [expectation()])
+    await until("the wrong row was answered", async () => (wrongAction.replies.length > 0 ? true : undefined), 5_000)
+    await responder.stop()
+  }, /permission action differs/)
+
+  const wrongResources = fakeHost([row({ resources: ["work:edit_meeting_notes"] })])
+  await assert.rejects(async () => {
+    const responder = answerPermissions(wrongResources.host, "ses_1", [expectation()])
+    await until("the wrong resource row was answered", async () => (wrongResources.replies.length > 0 ? true : undefined), 5_000)
+    await responder.stop()
+  }, /permission resources differ/)
+
+  const wrongAccount = fakeHost([row({ metadata: { input: { account: "personal", planId: "plan-1" } }, resources: ["work:add_to_meeting_notes"] })])
+  await assert.rejects(async () => {
+    const responder = answerPermissions(wrongAccount.host, "ses_1", [expectation()])
+    await until("the wrong-account row was answered", async () => (wrongAccount.replies.length > 0 ? true : undefined), 5_000)
+    await responder.stop()
+  }, /permission input differs/)
+  assert.equal(wrongAccount.replies[0]?.decision, "reject", "a failed assertion must not grant the ask")
+
+  const unexpected = fakeHost([row()])
+  await assert.rejects(async () => {
+    const responder = answerPermissions(unexpected.host, "ses_1", [])
+    await until("the unexpected ask was answered", async () => (unexpected.replies.length > 0 ? true : undefined), 5_000)
+    await responder.stop()
+  }, /unexpected permission ask/)
+  assert.equal(unexpected.replies[0]?.decision, "reject")
+
+  const replyFailure = fakeHost([row()], { replyError: new Error("the reply transport failed") })
+  await assert.rejects(async () => {
+    const responder = answerPermissions(replyFailure.host, "ses_1", [expectation()])
+    await until("the failed reply was attempted", async () => (replyFailure.replies.length > 0 ? true : undefined), 5_000)
+    await responder.stop()
+  }, /the reply transport failed/)
+
+  const listFailure = fakeHost([], { listError: new Error("the permission list failed") })
+  const listResponder = answerPermissions(listFailure.host, "ses_1", [])
+  await assert.rejects(() => listResponder.stop(), /the permission list failed/)
+
+  const rejected = fakeHost([row()])
+  const rejectedResponder = answerPermissions(rejected.host, "ses_1", [expectation({ decision: "reject", metadataKeys: ["input"] })])
+  await until("the rejected reply was sent", async () => (rejected.replies.length > 0 ? true : undefined), 5_000)
+  await rejectedResponder.stop()
+  assert.equal(rejected.replies[0]?.decision, "reject")
+  assert.equal(rejected.replies[0]?.message, "Synthetic person declined.")
+})
+
+test("the independent answer checks catch wrong fields and wrong rename and series-removal counts", () => {
+  const rename = structuredClone(EXPECTED_COMMIT_OUTPUTS["wisprflow.folder-rename"]) ?? {}
+  assert.deepEqual(hostOutputProblems("wisprflow.folder-rename", rename), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-rename", { ...rename, folder_id: "fol-02" }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-rename", { ...rename, folder_name: "Wrong Folder" }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-rename", { ...rename, name: "Wrong Name" }), [])
+  const incompleteRename = { ...rename }
+  delete incompleteRename["name"]
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-rename", incompleteRename), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-rename", { ...rename, outcome: "wrong" }), [])
+
+  const series = structuredClone(EXPECTED_COMMIT_OUTPUTS["wisprflow.folder-remove-series"]) ?? {}
+  assert.deepEqual(hostOutputProblems("wisprflow.folder-remove-series", series), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, removed_count: 2 }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, unchecked_count: 1 }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, past_meetings: "remove_added" }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, scope: "all" }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, starts_from: "2026-01-02T00:00:00Z" }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, folder_id: "fol-02" }), [])
+  assert.notDeepEqual(hostOutputProblems("wisprflow.folder-remove-series", { ...series, stopped: false }), [])
+
+  const preview = { planId: "plan-1", ...(EXPECTED_PREVIEWS["wisprflow.folder-rename"] ?? {}) }
+  assert.deepEqual(previewProblems("wisprflow.folder-rename", preview), [])
+  assert.notDeepEqual(previewProblems("wisprflow.folder-rename", { ...preview, planId: "" }), [])
+  assert.notDeepEqual(previewProblems("wisprflow.folder-rename", { ...preview, changes: ["One change only"] }), [])
+  assert.notDeepEqual(previewProblems("wisprflow.folder-rename", { ...preview, output: { account: "work" } }), [])
+  assert.notDeepEqual(previewProblems("wisprflow.folder-rename", { ...preview, extra: true }), [])
+
+  const rawRename = structuredClone(EXPECTED_RAW_RESULTS["rename_folder"]) ?? {}
+  assert.deepEqual(rawResultProblems("rename_folder", rawRename), [])
+  assert.notDeepEqual(rawResultProblems("rename_folder", { output: { ...(rawRename["output"] as object), name: "Wrong Raw Name" } }), [])
+  assert.notDeepEqual(rawResultProblems("rename_folder", { output: { ...(rawRename["output"] as object), folder_id: "fol-02" } }), [])
+  const rawSeries = structuredClone(EXPECTED_RAW_RESULTS["stop_adding_series_to_folder"]) ?? {}
+  assert.deepEqual(rawResultProblems("stop_adding_series_to_folder", rawSeries), [])
+  assert.notDeepEqual(rawResultProblems("stop_adding_series_to_folder", { output: { ...(rawSeries["output"] as object), removed_count: 1 } }), [])
+  assert.notDeepEqual(rawResultProblems("stop_adding_series_to_folder", { output: { ...(rawSeries["output"] as object), scope: "all" } }), [])
+  assert.notDeepEqual(rawResultProblems("stop_adding_series_to_folder", { output: { ...(rawSeries["output"] as object), unchecked_count: 1 } }), [])
+})
 
 test("all eight action pairs preview, decline, approve and replay through the byte-checked packed entry", { timeout: 300_000 }, async () => {
   assertByteCheckedEntry()
@@ -239,60 +742,76 @@ test("all eight action pairs preview, decline, approve and replay through the by
       const input = fixtureInput(action.preview)
       const before = structuredClone(fixture.state)
       const emittedBefore: number = host.emitted.length
-      const planned = await rpc(host, action.preview, allow, { account: "work", ...input })
+      const previewSession = await allowSession(host)
+      const planned = await rpc(host, action.preview, previewSession, { account: "work", ...input })
       const plan = planned.output as Record<string, unknown>
+      const expectedPreview = EXPECTED_PREVIEWS[action.id]
+      assert.ok(expectedPreview !== undefined, `${action.id} has an independent preview expectation`)
+      assert.deepEqual(previewProblems(action.id, planned.output), [], `${action.id} independent preview check`)
       assert.equal(plan["method"], action.commit, `${action.id} preview method`)
-      assert.ok(typeof plan["planId"] === "string" && plan["planId"].length > 0, `${action.id} planId`)
-      assert.ok(Array.isArray(plan["changes"]) && plan["changes"].length > 0, `${action.id} changes`)
-      assert.equal((plan["output"] as Record<string, unknown> | undefined)?.["account"], "work", `${action.id} plan account`)
+      const planId = plan["planId"]
+      assert.ok(typeof planId === "string" && planId.length > 0, `${action.id} planId`)
+      const previewTrace = expectedAttempts(EXPECTED_READ_CALLS[action.id] ?? [])
+      assert.deepEqual(fixture.calls, previewTrace, `${action.id} preview full ordered trace`)
       assert.equal(fixture.effects.length, 0, `${action.id} preview recorded an effect`)
-      assert.equal(fixture.calls.filter((call) => WISPRFLOW_RAW_MUTATION_TOOLS.includes(call.tool)).length, 0, `${action.id} preview called a write tool`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${action.id} preview changed state`)
+      assert.equal(host.emitted.length, emittedBefore, `${action.id} preview emitted an event`)
 
-      const previewCalls = fixture.calls.length
-      const askSession = await allowSession(host, [{ action: `wisprflow.${action.commit}`, resource: "*", effect: "ask" }])
-      const rejecter = answerPermissions(host, askSession, "reject")
+      const declineSession = await allowSession(host, [{ action: `wisprflow.${action.commit}`, resource: "*", effect: "ask" }])
+      const rejecter = answerPermissions(host, declineSession, [commitPermission(action.id, "reject", planId, expectedPreview.changes)], () => {
+        assert.deepEqual(fixture.calls, previewTrace, `${action.id} declined ask dispatched before the reply`)
+        assert.equal(fixture.effects.length, 0, `${action.id} declined ask recorded an effect before the reply`)
+        assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${action.id} declined ask changed state before the reply`)
+      })
       let declined: { readonly code: string; readonly message: string }
       try {
-        declined = await rpcRefusal(() => rpc(host as Host, action.commit, askSession, { planId: plan["planId"] }))
+        declined = await rpcRefusal(() => rpc(host as Host, action.commit, declineSession, { planId }))
       } finally {
         await rejecter.stop()
       }
       assert.equal(declined.code, "PERMISSION_DENIED", `${action.id} declined ask code`)
-      assert.ok(rejecter.replied() > 0, `${action.id} declined ask prompted`)
-      assert.equal(fixture.calls.length, previewCalls, `${action.id} declined ask called the provider`)
+      assert.equal(rejecter.replied(), 1, `${action.id} declined ask answered exactly once`)
+      assert.deepEqual(fixture.calls, previewTrace, `${action.id} declined ask full trace`)
       assert.equal(fixture.effects.length, 0, `${action.id} declined ask recorded an effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${action.id} declined ask changed state`)
+      assert.equal(host.emitted.length, emittedBefore, `${action.id} declined ask emitted an event`)
 
       const denySession = await allowSession(host, [{ action: `wisprflow.${action.commit}`, resource: "*", effect: "deny" }])
-      const denied = await rpcRefusal(() => rpc(host as Host, action.commit, denySession, { planId: plan["planId"] }))
+      const denied = await rpcRefusal(() => rpc(host as Host, action.commit, denySession, { planId }))
       assert.equal(denied.code, "PERMISSION_DENIED", `${action.id} deny rule code`)
-      assert.equal(fixture.calls.length, previewCalls, `${action.id} deny rule called the provider`)
+      assert.deepEqual(fixture.calls, previewTrace, `${action.id} deny rule full trace`)
       assert.equal(fixture.effects.length, 0, `${action.id} deny rule recorded an effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${action.id} deny rule changed state`)
+      assert.equal(host.emitted.length, emittedBefore, `${action.id} deny rule emitted an event`)
 
       const approveSession = await allowSession(host, [{ action: `wisprflow.${action.commit}`, resource: "*", effect: "ask" }])
-      const approver = answerPermissions(host, approveSession, "once")
+      const approver = answerPermissions(host, approveSession, [commitPermission(action.id, "once", planId, expectedPreview.changes)], () => {
+        assert.deepEqual(fixture.calls, previewTrace, `${action.id} approved ask dispatched before the grant`)
+        assert.equal(fixture.effects.length, 0, `${action.id} approved ask recorded an effect before the grant`)
+        assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${action.id} approved ask changed state before the grant`)
+      })
       let committed: { readonly output?: unknown }
       try {
-        committed = await rpc(host as Host, action.commit, approveSession, { planId: plan["planId"] })
+        committed = await rpc(host as Host, action.commit, approveSession, { planId })
       } finally {
         await approver.stop()
       }
-      assert.ok(approver.replied() > 0, `${action.id} approved commit prompted`)
+      assert.equal(approver.replied(), 1, `${action.id} approved commit answered exactly once`)
       const answer = committed.output as { readonly account?: string; readonly trust?: string; readonly output?: Record<string, unknown> }
       assert.equal(answer.account, "work", `${action.id} commit answer account`)
       assert.equal(answer.trust, "untrusted", `${action.id} commit answer trust`)
-      assert.ok(answer.output !== undefined, `${action.id} commit output`)
-      assert.deepEqual(hostOutputProblems(action.id, input, answer.output ?? {}), [], `${action.id} independent output check`)
+      assert.deepEqual(
+        committed.output,
+        { account: "work", output: EXPECTED_COMMIT_OUTPUTS[action.id], trust: "untrusted" },
+        `${action.id} complete commit answer`
+      )
+      assert.deepEqual(hostOutputProblems(action.id, answer.output ?? {}), [], `${action.id} independent output check`)
 
       const expected = fixtureExpected(action.commit)
       const writeTool = toolForCommit(action.commit)
-      const writeCalls = fixture.calls.filter((call) => call.tool === writeTool)
-      assert.equal(writeCalls.length, 1, `${action.id} commit dispatched ${writeTool} once`)
-      assert.equal(writeCalls[0]?.alias, "work", `${action.id} write alias`)
-      assert.equal(writeCalls[0]?.server, "wisprflow-work", `${action.id} write server`)
-      assert.deepEqual(writeCalls[0]?.input, input, `${action.id} write arguments differ from the preview request`)
+      const previewCalls = EXPECTED_READ_CALLS[action.id] ?? []
+      const commitTrace = expectedAttempts([...previewCalls, ...previewCalls, ...previewCalls, [writeTool, input]])
+      assert.deepEqual(fixture.calls, commitTrace, `${action.id} commit full ordered trace including reads before and the write after`)
       assert.deepEqual(
         effectProblems(fixture.effects.map((entry) => entry.effect), before, fixture.state, expected),
         [],
@@ -311,14 +830,18 @@ test("all eight action pairs preview, decline, approve and replay through the by
       const afterCommitCalls = fixture.calls.length
       const afterCommitEffects = fixture.effects.length
       const afterCommitEvents: number = host.emitted.length
-      const replayApprover = answerPermissions(host, approveSession, "once")
+      const replayApprover = answerPermissions(host, approveSession, [commitPermission(action.id, "once", planId)], () => {
+        assert.deepEqual(fixture.calls, commitTrace, `${action.id} replay dispatched before its reply`)
+      })
       let replayed: { readonly output?: unknown }
       try {
-        replayed = await rpc(host as Host, action.commit, approveSession, { planId: plan["planId"] })
+        replayed = await rpc(host as Host, action.commit, approveSession, { planId })
       } finally {
         await replayApprover.stop()
       }
+      assert.equal(replayApprover.replied(), 1, `${action.id} replay answered its permission ask once`)
       assert.deepEqual(replayed.output, committed.output, `${action.id} replay returned a different answer`)
+      assert.deepEqual(fixture.calls, commitTrace, `${action.id} replay full trace did not add an attempt`)
       assert.equal(fixture.calls.length, afterCommitCalls, `${action.id} replay dispatched another attempt`)
       assert.equal(fixture.effects.length, afterCommitEffects, `${action.id} replay recorded another effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(afterCommitState), `${action.id} replay changed state`)
@@ -373,7 +896,10 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
       })
 
       const declineSession = await allowSession(host)
-      const rejecter = answerPermissions(host, declineSession, "reject")
+      const rejecter = answerPermissions(host, declineSession, [rawPermission(tool, "reject", args)], () => {
+        assert.equal(fixture.calls.length, 0, `${tool} declined raw ask dispatched before its reply`)
+        assert.equal(fixture.effects.length, 0, `${tool} declined raw ask recorded an effect before its reply`)
+      })
       let declined: unknown
       try {
         declined = await entryTool
@@ -387,37 +913,42 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
       }
       assert.ok(declined instanceof Error, `${tool} declined permission did not throw`)
       assert.match(declined.message, /Permission denied|denied|declined/i, `${tool} declined permission message`)
-      assert.ok(rejecter.replied() > 0, `${tool} declined permission prompted`)
-      assert.equal(fixture.calls.length, 0, `${tool} declined permission reached the provider`)
+      assert.equal(rejecter.replied(), 1, `${tool} declined permission answered exactly once`)
+      assert.deepEqual(fixture.calls, [], `${tool} declined permission full trace`)
       assert.equal(fixture.effects.length, 0, `${tool} declined permission recorded an effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${tool} declined permission changed state`)
 
       const approveSession = await allowSession(host)
-      const approver = answerPermissions(host, approveSession, "once")
+      const approvedTrace: FixtureAttempt[] = [{ alias: "work", server: "wisprflow-work", tool, input: structuredClone(args), ok: true }]
+      const approver = answerPermissions(host, approveSession, [rawPermission(tool, "once", args)], () => {
+        assert.equal(fixture.calls.length, 0, `${tool} approved raw ask dispatched before its grant`)
+        assert.equal(fixture.effects.length, 0, `${tool} approved raw ask recorded an effect before its grant`)
+        assert.equal(canonicalJson(fixture.state), canonicalJson(before), `${tool} approved raw ask changed state before its grant`)
+      })
       let result: unknown
       try {
         result = await entryTool.execute(structuredClone(args), callContext(approveSession, `call_approve_${tool}`))
       } finally {
         await approver.stop()
       }
-      assert.ok(approver.replied() > 0, `${tool} approved permission prompted`)
-      assert.equal(fixture.calls.length, 1, `${tool} approved call attempted once`)
-      assert.equal(fixture.calls[0]?.alias, "work", `${tool} approved alias`)
-      assert.equal(fixture.calls[0]?.server, "wisprflow-work", `${tool} approved server`)
-      assert.deepEqual(fixture.calls[0]?.input, args, `${tool} approved arguments preserved`)
+      assert.equal(approver.replied(), 1, `${tool} approved permission answered exactly once`)
+      assert.deepEqual(fixture.calls, approvedTrace, `${tool} approved full ordered trace`)
       assert.deepEqual(
         effectProblems(fixture.effects.map((entry) => entry.effect), before, fixture.state, fixtureExpected(`mcp:${tool}`)),
         [],
         `${tool} raw effect and state transition`
       )
-      assert.deepEqual(rawResultProblems(tool, args, result, before, fixture.state), [], `${tool} raw result`)
+      assert.deepEqual(rawResultProblems(tool, result), [], `${tool} complete raw result`)
+      assert.deepEqual(result, EXPECTED_RAW_RESULTS[tool], `${tool} raw result equals the expected answer`)
       assert.equal(canonicalJson(fixture.state.accounts.personal), canonicalJson(before.accounts.personal), `${tool} personal isolation`)
 
       const afterState = structuredClone(fixture.state)
       const afterCalls = fixture.calls.length
       const afterEffects = fixture.effects.length
       const reask = await allowSession(host)
-      const reasker = answerPermissions(host, reask, "reject")
+      const reasker = answerPermissions(host, reask, [rawPermission(tool, "reject", args)], () => {
+        assert.deepEqual(fixture.calls, approvedTrace, `${tool} replayed denied call dispatched before its reply`)
+      })
       let replayed: unknown
       try {
         replayed = await entryTool
@@ -430,7 +961,8 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
         await reasker.stop()
       }
       assert.ok(replayed instanceof Error, `${tool} replayed permission did not throw`)
-      assert.ok(reasker.replied() > 0, `${tool} replayed permission prompted again`)
+      assert.equal(reasker.replied(), 1, `${tool} replayed permission answered exactly once`)
+      assert.deepEqual(fixture.calls, approvedTrace, `${tool} replayed denied call kept its full trace`)
       assert.equal(fixture.calls.length, afterCalls, `${tool} replayed denied call dispatched again`)
       assert.equal(fixture.effects.length, afterEffects, `${tool} replayed denied call recorded another effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(afterState), `${tool} replayed denied call changed state`)
@@ -441,39 +973,101 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
   }
 })
 
-test("dynamic account add and remove keep complete alias lists and sibling identities with no provider effect", { timeout: 180_000 }, async () => {
+test("dynamic account add and remove keep complete alias lists and sibling identities with no provider effect", { timeout: 240_000 }, async () => {
   assertByteCheckedEntry()
   const root = join(ROOT, "fixture-accounts")
   const fixture = createFixtureHost()
+  const options = { entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW, storageKey: "durable-accounts" } as const
   let host: Host | undefined
   try {
-    host = await startWisprFlowHost({ entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW })
-    const allow = await allowSession(host)
-    const beforeList = await rpc(host, "accounts_list", allow, {})
-    const beforeOutput = beforeList.output as { readonly accounts: Record<string, unknown>[]; readonly trust?: string }
-    assert.equal(beforeOutput.trust, "untrusted")
-    assert.deepEqual(beforeOutput.accounts.map((entry) => entry["account"]), ["work", "personal"])
-    const siblingIdentities = structuredClone(beforeOutput.accounts)
+    host = await startWisprFlowHost(options)
+    const location = (current: Host) => ({ location: { directory: current.directory } })
+    const freshCall = async (current: Host, method: string, input: Readonly<Record<string, unknown>>) =>
+      rpc(current, method, await allowSession(current), input)
+    const expectedStaticAccounts = [
+      {
+        account: "work",
+        server: "wisprflow-work",
+        integrationID: "int-wisprflow-work",
+        credentialID: "synthetic-wisprflow-work",
+        label: "Wispr Flow (work)",
+        active: true
+      },
+      {
+        account: "personal",
+        server: "wisprflow-personal",
+        integrationID: "int-wisprflow-personal",
+        credentialID: "synthetic-wisprflow-personal",
+        label: "Wispr Flow (personal)",
+        active: true
+      }
+    ]
+    const expectedDynamicAccount = {
+      account: "fixturetemp",
+      server: "wisprflow-fixturetemp",
+      integrationID: "int-wisprflow-fixturetemp",
+      active: false
+    }
+    const hostRegistrations = async (current: Host): Promise<string[]> =>
+      (await current.client.mcp.list(location(current))).data.map((entry) => entry.name ?? "").sort()
+    const pluginActive = async (current: Host): Promise<boolean> => {
+      const plugins = (await current.client.plugin.list(location(current))).data
+      return plugins.find((entry) => entry.id === "wisprflow")?.state?.status === "active"
+    }
+    const expectAccounts = async (current: Host, label: string, expectedAccounts: readonly Record<string, unknown>[], expectedServers: readonly string[], expectedState: string) => {
+      assert.equal(await pluginActive(current), true, `${label} plugin registration is not active`)
+      const listed = await freshCall(current, "accounts_list", {})
+      assert.deepEqual(listed.output, { accounts: expectedAccounts, trust: "untrusted" }, `${label} complete accounts_list`)
+      const status = await freshCall(current, "status", {})
+      const statusOutput = status.output as {
+        readonly state?: string
+        readonly accounts?: readonly { readonly alias: string; readonly state: string; readonly server: string }[]
+      }
+      assert.equal(statusOutput.state, expectedState, `${label} status state`)
+      assert.deepEqual(
+        statusOutput.accounts?.map((entry) => [entry.alias, entry.state, entry.server]),
+        expectedAccounts.map((entry) => [entry.account, entry.account === "fixturetemp" ? "needs_sign_in" : "ready", entry.server]),
+        `${label} status account registrations`
+      )
+      assert.deepEqual(await hostRegistrations(current), expectedServers, `${label} host MCP server registrations`)
+      assert.equal(fixture.calls.length, 0, `${label} called a provider tool`)
+      assert.equal(fixture.searches.length, 0, `${label} searched the provider`)
+      assert.equal(fixture.effects.length, 0, `${label} recorded a provider effect`)
+    }
 
-    const added = await rpc(host, "accounts_add", allow, { alias: "fixturetemp" })
+    await expectAccounts(host, "before add", expectedStaticAccounts, ["wisprflow-personal", "wisprflow-work"], "ready")
+    const siblingIdentities = structuredClone(expectedStaticAccounts)
+
+    const added = await freshCall(host, "accounts_add", { alias: "fixturetemp" })
     const addedOutput = added.output as Record<string, unknown>
     assert.equal(addedOutput["alias"], "fixturetemp")
     assert.equal(addedOutput["name"], "wisprflow-fixturetemp")
     assert.deepEqual(addedOutput["problems"], [])
     assert.equal(typeof addedOutput["addedAt"], "string")
-    const afterAdd = await rpc(host, "accounts_list", allow, {})
-    const afterAddOutput = afterAdd.output as { readonly accounts: Record<string, unknown>[] }
-    assert.deepEqual(afterAddOutput.accounts.map((entry) => entry["account"]), ["work", "personal", "fixturetemp"])
-    assert.deepEqual(afterAddOutput.accounts.slice(0, 2), siblingIdentities, "adding an alias changed a sibling identity")
-    const dynamicEntry = afterAddOutput.accounts[2]
-    assert.equal(dynamicEntry?.["server"], "wisprflow-fixturetemp")
-    assert.equal(dynamicEntry?.["active"], false)
-    assert.equal("credentialID" in (dynamicEntry ?? {}), false)
-    assert.equal(fixture.calls.length, 0, "accounts_add called a provider tool")
-    assert.equal(fixture.effects.length, 0, "accounts_add recorded a provider effect")
+    assert.ok(Number.isFinite(Date.parse(String(addedOutput["addedAt"]))), "accounts_add addedAt is not a timestamp")
+    await expectAccounts(
+      host,
+      "after add",
+      [...expectedStaticAccounts, expectedDynamicAccount],
+      ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"],
+      "needs_sign_in"
+    )
+    await host.close()
+    host = undefined
+
+    host = await startWisprFlowHost(options)
+    await expectAccounts(
+      host,
+      "durable reopen after add",
+      [...expectedStaticAccounts, expectedDynamicAccount],
+      ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"],
+      "needs_sign_in"
+    )
 
     const declineSession = await allowSession(host, [{ action: "wisprflow.accounts_remove", resource: "*", effect: "ask" }])
-    const rejecter = answerPermissions(host, declineSession, "reject")
+    const rejecter = answerPermissions(host, declineSession, [accountsRemovePermission("reject")], () => {
+      assert.equal(fixture.calls.length, 0, "declined accounts_remove dispatched before its reply")
+    })
     let declined: { readonly code: string; readonly message: string }
     try {
       declined = await rpcRefusal(() => rpc(host as Host, "accounts_remove", declineSession, { alias: "fixturetemp" }))
@@ -481,34 +1075,36 @@ test("dynamic account add and remove keep complete alias lists and sibling ident
       await rejecter.stop()
     }
     assert.equal(declined.code, "PERMISSION_DENIED")
-    assert.ok(rejecter.replied() > 0, "accounts_remove decline prompted")
-    const afterDecline = await rpc(host, "accounts_list", allow, {})
-    assert.deepEqual(
-      (afterDecline.output as { accounts: Record<string, unknown>[] }).accounts.map((entry) => entry["account"]),
-      ["work", "personal", "fixturetemp"],
-      "declined accounts_remove changed the alias list"
+    assert.equal(rejecter.replied(), 1, "accounts_remove decline answered exactly once")
+    await expectAccounts(
+      host,
+      "after declined removal",
+      [...expectedStaticAccounts, expectedDynamicAccount],
+      ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"],
+      "needs_sign_in"
     )
 
     const approveSession = await allowSession(host, [{ action: "wisprflow.accounts_remove", resource: "*", effect: "ask" }])
-    const approver = answerPermissions(host, approveSession, "once")
+    const approver = answerPermissions(host, approveSession, [accountsRemovePermission("once")], () => {
+      assert.equal(fixture.calls.length, 0, "approved accounts_remove dispatched before its grant")
+    })
     let removed: { readonly output?: unknown }
     try {
       removed = await rpc(host as Host, "accounts_remove", approveSession, { alias: "fixturetemp" })
     } finally {
       await approver.stop()
     }
-    assert.ok(approver.replied() > 0, "accounts_remove approval prompted")
-    const removedOutput = removed.output as Record<string, unknown>
-    assert.equal(removedOutput["alias"], "fixturetemp")
-    assert.equal(removedOutput["name"], "wisprflow-fixturetemp")
-    assert.equal(removedOutput["removed"], true)
-    assert.deepEqual(removedOutput["problems"], [])
-    const afterRemove = await rpc(host, "accounts_list", allow, {})
-    const afterRemoveOutput = afterRemove.output as { readonly accounts: Record<string, unknown>[] }
-    assert.deepEqual(afterRemoveOutput.accounts.map((entry) => entry["account"]), ["work", "personal"])
-    assert.deepEqual(afterRemoveOutput.accounts, siblingIdentities, "removing the dynamic alias changed sibling identities")
+    assert.equal(approver.replied(), 1, "accounts_remove approval answered exactly once")
+    assert.deepEqual(removed.output, { alias: "fixturetemp", name: "wisprflow-fixturetemp", removed: true, problems: [] })
+    await expectAccounts(host, "after removal", expectedStaticAccounts, ["wisprflow-personal", "wisprflow-work"], "ready")
+    assert.deepEqual(expectedStaticAccounts, siblingIdentities, "removing the dynamic alias changed sibling identities")
     assert.equal(fixture.calls.length, 0, "accounts_remove called a provider tool")
     assert.equal(fixture.effects.length, 0, "accounts_remove recorded a provider effect")
+    await host.close()
+    host = undefined
+
+    host = await startWisprFlowHost(options)
+    await expectAccounts(host, "durable reopen after removal", expectedStaticAccounts, ["wisprflow-personal", "wisprflow-work"], "ready")
   } finally {
     await host?.close()
     rmSync(root, { recursive: true, force: true })
@@ -519,20 +1115,22 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
   assertByteCheckedEntry()
   const root = join(ROOT, "fixture-cursor")
   const fixture = createFixtureHost()
+  const options = { entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW, storageKey: "durable-cursor" } as const
   let host: Host | undefined
   try {
-    host = await startWisprFlowHost({ entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW })
+    host = await startWisprFlowHost(options)
+    const SINCE = "2026-11-21"
     const allow = await allowSession(host)
-    const first = await rpc(host, "events_list", allow, { source: "wisprflow", account: "work", since: "2026-11-01", limit: 1 })
+    const first = await rpc(host, "events_list", allow, { source: "wisprflow", account: "work", since: SINCE, limit: 1 })
     const firstPage = first.output as {
       readonly cursor?: string
       readonly more?: boolean
       readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly hash?: string; readonly url?: string | null }[]
     }
     assert.equal(firstPage.events.length, 1)
-    assert.equal(firstPage.events[0]?.external_id, "fixture-meeting-01")
-    assert.equal(firstPage.events[0]?.occurred_at, "2026-11-20T10:00:00.000Z", "the event keeps structured UTC")
-    assert.equal(firstPage.events[0]?.url, "https://notes.wisprflow.ai/shared/fixture-meeting-01")
+    assert.equal(firstPage.events[0]?.external_id, "fixture-meeting-02", "since excludes the earlier meeting")
+    assert.equal(firstPage.events[0]?.occurred_at, "2026-11-21T10:00:00.000Z", "the event keeps structured UTC")
+    assert.equal(firstPage.events[0]?.url, "https://notes.wisprflow.ai/shared/fixture-meeting-02")
     assert.ok(typeof firstPage.cursor === "string" && firstPage.cursor.length > 0)
     assert.equal(firstPage.more, true)
     const firstCursor = firstPage.cursor
@@ -546,20 +1144,21 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     const formatted = answerModule.formatMeetingAnswer({ event: firstEvent, viewerTimeZone: "America/New_York" })
     assert.equal(formatted.ok, true)
     if (formatted.ok) {
-      assert.equal(formatted.answer.occurredAtUtc, "2026-11-20T10:00:00.000Z")
-      assert.equal(formatted.answer.localDate, "2026-11-20")
+      assert.equal(formatted.answer.occurredAtUtc, "2026-11-21T10:00:00.000Z")
+      assert.equal(formatted.answer.localDate, "2026-11-21")
       assert.equal(formatted.answer.localTime, "05:00", "structured UTC renders in the viewer's local time")
       assert.match(formatted.answer.text, /UTC offset: UTC-05:00/)
-      assert.equal(formatted.answer.text.includes("2026-11-20T10:00:00.000Z"), false)
+      assert.equal(formatted.answer.text.includes("2026-11-21T10:00:00.000Z"), false)
     }
     await host.close()
     host = undefined
 
-    host = await startWisprFlowHost({ entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW })
+    host = await startWisprFlowHost(options)
     const resumedAllow = await allowSession(host)
+    const searchesBeforeWrongAlias = fixture.searches.length
     const wrongAlias = await rpcRefusal(() => rpc(host as Host, "events_list", resumedAllow, { source: "wisprflow", account: "personal", cursor: firstCursor }))
     assert.equal(wrongAlias.code, "CURSOR_INVALID", "another alias cannot use the work cursor")
-    const searchAttemptsBeforeResume = fixture.searches.length
+    assert.equal(fixture.searches.length, searchesBeforeWrongAlias, "the wrong-alias refusal made zero provider searches")
     const resumed = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", cursor: firstCursor, limit: 1 })
     const secondPage = resumed.output as {
       readonly cursor?: string
@@ -567,27 +1166,41 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
       readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly hash?: string }[]
     }
     assert.equal(secondPage.events.length, 1)
-    assert.equal(secondPage.events[0]?.external_id, "fixture-meeting-02", "the fresh host continues to a distinct nonempty page")
+    assert.equal(secondPage.events[0]?.external_id, "fixture-meeting-03", "the fresh host continues to a distinct nonempty page")
     assert.notEqual(secondPage.events[0]?.hash, firstEvent.hash)
-    assert.equal(secondPage.events[0]?.occurred_at, "2026-11-21T10:00:00.000Z")
-    assert.ok(fixture.searches.length > searchAttemptsBeforeResume)
+    assert.equal(secondPage.events[0]?.occurred_at, "2026-11-22T10:00:00.000Z")
+    assert.ok(fixture.searches.length > searchesBeforeWrongAlias)
     assert.ok(typeof secondPage.cursor === "string" && secondPage.cursor.length > 0)
+    assert.equal(secondPage.more, true)
     const secondCursor = secondPage.cursor
     const rest = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", cursor: secondCursor, limit: 50 })
     const restPage = rest.output as {
       readonly cursor?: string
+      readonly more?: boolean
       readonly events: readonly { readonly external_id: string; readonly occurred_at: string; readonly hash?: string }[]
     }
     const restIds = restPage.events.map((event) => event.external_id)
-    assert.deepEqual(restIds, ["fixture-meeting-03", "fixture-meeting-04"], "continuing the saved cursor loses no later meetings")
-    const full = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", since: "2026-11-01", limit: 50 })
+    assert.deepEqual(restIds, ["fixture-meeting-04"], "continuing the saved cursor loses no later meetings")
+    for (const entry of fixture.searches.slice(searchesBeforeWrongAlias)) {
+      const searchedSince = (entry.input as Readonly<Record<string, unknown>>)["since"]
+      assert.ok(typeof searchedSince === "string", "the resumed provider search carried a since bound")
+      assert.ok(
+        Date.parse(searchedSince) >= Date.parse(`${SINCE}T00:00:00.000Z`),
+        `the cursor continuation searched before the original since filter: ${searchedSince}`
+      )
+    }
+    assert.equal(restPage.more, false, "the rest page is terminal")
+    assert.ok(typeof restPage.cursor === "string" && restPage.cursor.length > 0, "the terminal page carries a terminal cursor")
+    const terminalCursor = restPage.cursor
+    const full = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", since: SINCE, limit: 50 })
     const fullPage = full.output as { readonly events: readonly { readonly external_id: string; readonly hash?: string }[] }
     const allIds = [firstEvent.external_id, secondPage.events[0]?.external_id, ...restIds]
     assert.equal(new Set(allIds).size, allIds.length, "no meeting id repeats across pages")
+    assert.deepEqual(allIds, ["fixture-meeting-02", "fixture-meeting-03", "fixture-meeting-04"], "the since filter excludes the earlier meeting")
     assert.deepEqual(
       [...allIds].sort(),
       fullPage.events.map((event) => event.external_id).sort(),
-      "the paged ids equal the complete meeting list with no lost ids"
+      "the paged ids equal the complete filtered meeting list with no lost ids"
     )
     const hashes = new Map(fullPage.events.map((event) => [event.external_id, event.hash]))
     for (const event of [firstEvent, ...secondPage.events, ...restPage.events]) {
@@ -597,12 +1210,31 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     host = undefined
 
     const swapped = createFixtureHost({ state: fixture.state, credentials: { work: "synthetic-wisprflow-work-swapped" } })
-    host = await startWisprFlowHost({ entry, root, fake: swapped, clock: WISPRFLOW_FIXTURE_NOW })
+    host = await startWisprFlowHost({ ...options, fake: swapped })
     const swappedAllow = await allowSession(host)
     const searchesBeforeOwner = swapped.searches.length
-    const wrongOwner = await rpcRefusal(() => rpc(host as Host, "events_list", swappedAllow, { source: "wisprflow", account: "work", cursor: firstCursor }))
-    assert.equal(wrongOwner.code, "ACCOUNT_MISMATCH", "a different owner cannot use the original cursor")
-    assert.equal(swapped.searches.length, searchesBeforeOwner, "the wrong owner refusal made no provider search")
+    const wrongOwner = await rpcRefusal(() => rpc(host as Host, "events_list", swappedAllow, { source: "wisprflow", account: "work", cursor: terminalCursor }))
+    assert.equal(wrongOwner.code, "ACCOUNT_MISMATCH", "a different owner cannot use the terminal cursor")
+    assert.equal(swapped.searches.length, searchesBeforeOwner, "the wrong owner refusal made zero provider searches")
+    await host.close()
+    host = undefined
+
+    host = await startWisprFlowHost(options)
+    const terminalAllow = await allowSession(host)
+    const searchesBeforeTerminal = fixture.searches.length
+    const wrongAliasTerminal = await rpcRefusal(() => rpc(host as Host, "events_list", terminalAllow, { source: "wisprflow", account: "personal", cursor: terminalCursor }))
+    assert.equal(wrongAliasTerminal.code, "CURSOR_INVALID", "another alias cannot use the terminal cursor after restart")
+    assert.equal(fixture.searches.length, searchesBeforeTerminal, "the terminal wrong-alias refusal made zero provider searches")
+    const terminal = await rpc(host, "events_list", terminalAllow, { source: "wisprflow", account: "work", cursor: terminalCursor })
+    const terminalPage = terminal.output as {
+      readonly events: readonly unknown[]
+      readonly more?: boolean
+      readonly cursor?: string
+    }
+    assert.deepEqual(terminalPage.events, [], "the terminal cursor lists no duplicate meeting after restart and owner rejection")
+    assert.equal(terminalPage.more, false)
+    assert.ok(typeof terminalPage.cursor === "string" && terminalPage.cursor.length > 0)
+    assert.ok(fixture.searches.length > searchesBeforeTerminal, "the valid terminal read searched the provider")
   } finally {
     await host?.close()
     rmSync(root, { recursive: true, force: true })

@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs"
 import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import {
+  isTrustedSyntheticFixture,
   type SyntheticAsk,
   type SyntheticAskDecision,
   type SyntheticEffectInput,
@@ -579,6 +580,13 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value)
 }
 
+function deepFreezeValue<T>(value: T, seen = new WeakSet<object>()): T {
+  if (typeof value !== "object" || value === null || seen.has(value)) return value
+  seen.add(value)
+  for (const child of Object.values(value as Record<string, unknown>)) deepFreezeValue(child, seen)
+  return Object.freeze(value)
+}
+
 const serverOf = (alias: Alias) => accountName(manifest.plugin.name, alias)
 
 function accountOfCall(call: SyntheticMcpCall, context: SyntheticProviderContext, state: FixtureState): Alias {
@@ -628,10 +636,18 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     if (typeof value !== "string" || value === "") throw new Error(`UNAVAILABLE: ${tool} requires a non-empty ${key}`)
     return value
   }
+  const requireMeeting = (id: string): void => {
+    if (!state.meetings[alias].some((meeting) => meeting.id === id)) throw new Error(`UNAVAILABLE: fixture ${alias} has no meeting ${id}`)
+  }
+  const requireCalendar = (id: string): void => {
+    if (!state.upcoming[alias].some((event) => event.calendar_id === id)) throw new Error(`UNAVAILABLE: fixture ${alias} has no calendar event ${id}`)
+  }
   if (tool === "add_to_meeting_notes") {
     const meetingId = typeof args["meeting_id"] === "string" ? args["meeting_id"] : undefined
     const calendarId = typeof args["calendar_id"] === "string" ? args["calendar_id"] : undefined
     if ((meetingId === undefined) === (calendarId === undefined)) throw new Error("UNAVAILABLE: add_to_meeting_notes needs exactly one of meeting_id or calendar_id")
+    if (meetingId !== undefined) requireMeeting(meetingId)
+    if (calendarId !== undefined) requireCalendar(calendarId)
     const target = meetingId ?? (calendarId as string)
     const text = stringOf("text")
     const existing = account.notes[target] ?? ""
@@ -643,6 +659,7 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
   }
   if (tool === "edit_meeting_notes") {
     const target = stringOf("meeting_id")
+    requireMeeting(target)
     const oldText = stringOf("old_text")
     const newText = args["new_text"]
     if (typeof newText !== "string") throw new Error("UNAVAILABLE: edit_meeting_notes requires string new_text")
@@ -673,6 +690,7 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
   if (tool === "add_meeting_to_folder") {
     const meetingId = stringOf("meeting_id")
     const folderId = stringOf("folder_id")
+    requireMeeting(meetingId)
     const found = folderOf(account, folderId)
     if (found.owner_outside_company && args["confirm_external"] !== true) {
       throw new Error(`UNAVAILABLE: fixture folder ${folderId} belongs outside the company and needs confirm_external`)
@@ -687,6 +705,7 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
   if (tool === "remove_meeting_from_folder") {
     const meetingId = stringOf("meeting_id")
     const folderId = stringOf("folder_id")
+    requireMeeting(meetingId)
     folderOf(account, folderId)
     const members = account.folder_members[folderId] ?? []
     if (members.includes(meetingId)) account.folder_members[folderId] = members.filter((id) => id !== meetingId)
@@ -699,6 +718,8 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     const meetingId = typeof args["meeting_id"] === "string" ? args["meeting_id"] : undefined
     const calendarId = typeof args["calendar_id"] === "string" ? args["calendar_id"] : undefined
     if ((meetingId === undefined) === (calendarId === undefined)) throw new Error("UNAVAILABLE: add_series_to_folder needs exactly one of meeting_id or calendar_id")
+    if (meetingId !== undefined) requireMeeting(meetingId)
+    if (calendarId !== undefined) requireCalendar(calendarId)
     const found = folderOf(account, folderId)
     if (found.owner_outside_company && args["confirm_external"] !== true) {
       throw new Error(`UNAVAILABLE: fixture folder ${folderId} belongs outside the company and needs confirm_external`)
@@ -753,6 +774,8 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
       if (folderId === undefined || (meetingId === undefined) === (calendarId === undefined)) {
         throw new Error("UNAVAILABLE: stop_adding_series_to_folder needs rule_id or folder_id with one meeting or calendar id")
       }
+      if (meetingId !== undefined) requireMeeting(meetingId)
+      if (calendarId !== undefined) requireCalendar(calendarId)
     } else if (folderId !== undefined || meetingId !== undefined || calendarId !== undefined) {
       throw new Error("UNAVAILABLE: stop_adding_series_to_folder rule_id omits other ids")
     }
@@ -1001,6 +1024,75 @@ interface ExtendedFixtureSpec extends SyntheticProviderFixtureSpec {
   readonly mcpStatus?: Readonly<Record<string, WisprFlowMcpStatus>> | undefined
 }
 
+interface ExpectedFixtureData {
+  readonly plugin: string
+  readonly accounts: readonly { readonly alias: string; readonly credential: string; readonly profile: Readonly<Record<string, unknown>> }[]
+  readonly state: Readonly<Record<string, unknown>>
+  readonly inputs: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  readonly expectedEffects: SyntheticProviderFixtureSpec["expectedEffects"]
+  readonly options: Readonly<Record<string, unknown>>
+  readonly mcpStatus: Readonly<Record<string, WisprFlowMcpStatus>>
+}
+
+interface ExpectedFixtureCallbacks {
+  readonly answerAsk: SyntheticProviderFixtureSpec["answerAsk"]
+  readonly mcpCall: NonNullable<NonNullable<SyntheticProviderFixtureSpec["mcp"]>["call"]>
+  readonly mcpTools: readonly SyntheticMcpTool[]
+}
+
+/** The one expected full fixture data set, captured independently before any factory receives a spec. */
+function expectedData(controls: WisprFlowFixtureControls): ExpectedFixtureData {
+  return deepFreezeValue({
+    plugin: manifest.plugin.name,
+    accounts: [
+      { alias: "work", credential: "synthetic-wisprflow-work", profile: {} },
+      { alias: "personal", credential: "synthetic-wisprflow-personal", profile: {} }
+    ],
+    state: createFixtureState() as unknown as Readonly<Record<string, unknown>>,
+    inputs: structuredClone(INPUTS),
+    expectedEffects: structuredClone(EXPECTED_EFFECTS),
+    options: structuredClone(controls.options ?? {}),
+    mcpStatus: structuredClone(controls.mcpStatus ?? {})
+  })
+}
+
+/** The one expected callback set and MCP declaration list, captured and frozen before the factory runs. */
+function expectedCallbacks(): ExpectedFixtureCallbacks {
+  return deepFreezeValue({
+    answerAsk: wisprflowAnswerAsk,
+    mcpCall: callWisprFlowMcp,
+    mcpTools: structuredClone(MCP_TOOLS)
+  })
+}
+
+function fixtureReturnProblem(returned: unknown, expected: ExpectedFixtureData): string | undefined {
+  if (!isTrustedSyntheticFixture(returned)) return "the factory did not return a trusted syntheticProviderFixture value"
+  if (returned.plugin !== expected.plugin) return `the factory returned plugin ${JSON.stringify(returned.plugin)} instead of ${JSON.stringify(expected.plugin)}`
+  for (const field of ["accounts", "state", "inputs", "expectedEffects"] as const) {
+    if (canonicalJson(returned[field]) !== canonicalJson(expected[field])) {
+      return `the factory returned ${field} that differs from the pre-factory expectation`
+    }
+  }
+  if (returned.uncertain !== undefined) return "the factory returned an uncertain declaration that the fixture did not declare"
+  const extended = returned as SyntheticProviderFixture & { readonly options?: unknown; readonly mcpStatus?: unknown }
+  if (Object.hasOwn(extended, "options") && canonicalJson(extended.options) !== canonicalJson(expected.options)) {
+    return "the factory returned options that differ from the pre-factory expectation"
+  }
+  if (Object.hasOwn(extended, "mcpStatus") && canonicalJson(extended.mcpStatus) !== canonicalJson(expected.mcpStatus)) {
+    return "the factory returned mcpStatus that differs from the pre-factory expectation"
+  }
+  return undefined
+}
+
+// The pinned public fixture exposes only data; the contract retains these callbacks from the exact spec object we
+// froze, so their identity and declarations are checked here after the factory returns.
+function fixtureCallbackProblem(spec: ExtendedFixtureSpec, expectedCallbacks: ExpectedFixtureCallbacks): string | undefined {
+  if (spec.answerAsk !== expectedCallbacks.answerAsk) return "the pre-factory answerAsk callback changed before the factory returned"
+  if (spec.mcp?.call !== expectedCallbacks.mcpCall) return "the pre-factory mcp.call callback changed before the factory returned"
+  if (canonicalJson(spec.mcp?.tools) !== canonicalJson(expectedCallbacks.mcpTools)) return "the pre-factory MCP tool declarations changed before the factory returned"
+  return undefined
+}
+
 /**
  * Build the trusted fixture with any matching public `syntheticProviderFixture` factory. Passing a newer contract's
  * factory keeps the fixture identity that its `runConformance` consumes, while the pinned v0.8.3 factory ignores the
@@ -1014,24 +1106,35 @@ export function createFixture(
 ): SyntheticProviderFixture {
   const factory = typeof factoryOrControls === "function" ? factoryOrControls : syntheticProviderFixture
   const controls = controlsOf(typeof factoryOrControls === "function" ? maybeControls : factoryOrControls)
-  const spec: ExtendedFixtureSpec = {
-    plugin: manifest.plugin.name,
-    accounts: [
-      { alias: "work", credential: "synthetic-wisprflow-work", profile: {} },
-      { alias: "personal", credential: "synthetic-wisprflow-personal", profile: {} }
-    ],
-    state: createFixtureState() as unknown as Readonly<Record<string, unknown>>,
-    inputs: structuredClone(INPUTS),
-    expectedEffects: structuredClone(EXPECTED_EFFECTS),
-    answerAsk: wisprflowAnswerAsk,
+  const expected = expectedData(controls)
+  const callbacks = expectedCallbacks()
+  const spec: ExtendedFixtureSpec = deepFreezeValue({
+    plugin: expected.plugin,
+    accounts: structuredClone(expected.accounts),
+    state: structuredClone(expected.state),
+    inputs: structuredClone(expected.inputs),
+    expectedEffects: structuredClone(expected.expectedEffects),
+    answerAsk: callbacks.answerAsk,
     mcp: {
-      tools: structuredClone(MCP_TOOLS),
-      call: callWisprFlowMcp
+      tools: structuredClone(callbacks.mcpTools),
+      call: callbacks.mcpCall
     },
     ...(controls.options === undefined ? {} : { options: structuredClone(controls.options) }),
     ...(controls.mcpStatus === undefined ? {} : { mcpStatus: structuredClone(controls.mcpStatus) })
+  })
+  if (!Object.isFrozen(spec) || !Object.isFrozen(spec.state) || !Object.isFrozen(spec.inputs) || !Object.isFrozen(spec.expectedEffects) || !Object.isFrozen(spec.mcp)) {
+    throw new Error("SYNTHETIC_FIXTURE_INVALID: the pre-factory spec was not frozen before the factory received it")
   }
-  return factory(spec)
+  const returned = factory(spec)
+  const callbackProblem = fixtureCallbackProblem(spec, callbacks)
+  if (callbackProblem !== undefined) {
+    throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${callbackProblem}. Next step: return the public syntheticProviderFixture value for this spec unchanged.`)
+  }
+  const problem = fixtureReturnProblem(returned, expected)
+  if (problem !== undefined) {
+    throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${problem}. Next step: return the public syntheticProviderFixture value for this spec unchanged.`)
+  }
+  return returned
 }
 
 /** The trusted programmatic fixture, consumable by the public conformance surface. */
