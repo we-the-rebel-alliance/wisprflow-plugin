@@ -204,9 +204,12 @@ membership, series rules, meetings with series identities, upcoming events and S
 Sixteen independent `expectedEffects` entries cover all eight action commits and all eight raw MCP mutations with an
 exact operation, account, target and before/after transition. Mutations require an existing meeting or calendar target
 owned by the calling alias, so foreign-account and unknown targets are refused without an effect; adding a series files
-every shared-series meeting in scope, a meeting in that series finds the existing shared rule, and
-`past_meetings: "remove_all"` removes only the selected series memberships whether or not a rule remains while preserving
-unrelated series members, and notes edits preserve literal Markdown replacement metacharacters such as `$&` and `$$`.
+every shared-series meeting in scope, rule identity is folder plus series regardless of scope, `from_this` starts at
+and files from the selected occurrence, and rules record only the meetings they newly filed so `remove_added`
+preserves manual memberships. `past_meetings: "remove_all"` removes only the selected series memberships whether or
+not a rule remains while preserving unrelated series members. Provider reads report real folder memberships and
+actual recurring-series occurrences rather than constant empty answers, and notes edits preserve literal Markdown
+replacement metacharacters such as `$&` and `$$`.
 
 `test/conformance/fixture-host.ts` exposes the same adapter as a provider `Host` and records every ordered call attempt
 before dispatch, including refused attempts before and after an applied write and explicit `null` input, separately
@@ -215,7 +218,8 @@ factory identity and immutable pre-factory expectation across independent instan
 observation and substitution controls, opt-in controls, 26 tool classifications, the 16 expected effects, every
 action commit and raw mutation through the adapter with independent result/effect/state checks, caller-value
 preservation including literal Markdown metacharacters, personal isolation, no-op attempt/effect separation, shared
-series filing and `past_meetings: "remove_all"` scope with and without a rule, wrong aliases, foreign servers, unknown
+series filing, newly filed rule membership, folder-plus-series rule identity, `from_this` selected-occurrence starts,
+actual membership and recurrence reads, `past_meetings: "remove_all"` with and without a rule, wrong aliases, foreign servers, unknown
 tools, extra arguments, foreign/unknown meeting and
 calendar targets, wrong payloads, negative effect/state controls, and complete state at every refused host attempt.
 `test/host/synthetic-fixture.test.ts` byte-checks the packed `dist/index.js` entry
@@ -226,16 +230,18 @@ action, alias, resource list, input, decision and awaited reply, propagates wron
 provider dispatch until a grant; generated preview, commit and raw answers are compared as complete independent
 objects with negative controls for wrong fields and wrong rename and series-removal counts. The host tests prove every
 action preview writes nothing, a declined ask or deny rule makes zero provider attempts, an approved ask runs one
-exact ordered write trace and effect, a completed plan replay returns the same answer with zero additional attempts or
-effects, and personal state is isolated. They also exercise the eight raw MCP mutation wrappers through the contract's
+exact ordered write trace and effect, emits the exact `changed` event capability, account and reason, a completed plan
+replay returns the same answer with zero additional attempts, effects or events, and personal state is isolated. They
+also exercise the eight raw MCP mutation wrappers through the contract's
 registered guard and real host ask/approval/decline prompts; validate fresh declined and approved `accounts_add` and
 `accounts_remove` asks, checking no dynamic storage or host registration exists before approval, then complete alias
 lists, status state, real host MCP registrations, persisted dynamic storage and durable host reopens after add, each
 refusal including removal, and removal; and prove nonempty filtered `events_list` pages carry the exact original
 `since`/window search bounds and continue across fresh host restarts, with exact complete state and attempt snapshots
 at each wrong-alias/owner refusal, exact terminal response and decoded bound cursor identity. The cursor test also
-renders the structured UTC event through the checked `./answer` entry to retain the local-time display and the
-structured `occurredAtUtc` field from #74.
+renders the structured UTC event through the checked `./answer` entry and asserts the complete exact rendered answer
+including its local date, local time and offset, retaining the local-time display and structured `occurredAtUtc` field
+from #74.
 
 Pinned plugin-contract v0.8.3 has no newer-kit `options`/`mcpStatus` fields and no model-free activation for the
 generic `runConformance`/`t1` worker. These direct fixture and embedded-host tests do not run that worker or claim a

@@ -234,7 +234,7 @@ const INITIAL_STATE: FixtureState = {
     work: [
       {
         calendar_id: "fixture-calendar-01",
-        series_id: "fixture-calendar-series",
+        series_id: "fixture-series-gamma",
         title: "Fixture upcoming one",
         start_time: "2026-11-25T12:00:00.000Z",
         end_time: "2026-11-25T13:00:00.000Z",
@@ -667,6 +667,15 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     }
     return Number.NEGATIVE_INFINITY
   }
+  const anchorStartText = (meetingId: string | undefined, calendarId: string | undefined): string => {
+    if (meetingId !== undefined) {
+      return state.meetings[alias].find((entry) => entry.id === meetingId)?.start_time ?? STARTS_FROM
+    }
+    if (calendarId !== undefined) {
+      return state.upcoming[alias].find((entry) => entry.calendar_id === calendarId)?.start_time ?? STARTS_FROM
+    }
+    return STARTS_FROM
+  }
   if (tool === "add_to_meeting_notes") {
     const meetingId = typeof args["meeting_id"] === "string" ? args["meeting_id"] : undefined
     const calendarId = typeof args["calendar_id"] === "string" ? args["calendar_id"] : undefined
@@ -751,28 +760,50 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     }
     const anchorSeries = meetingId !== undefined ? seriesOfMeeting(meetingId) : calendarId !== undefined ? seriesOfCalendar(calendarId) : undefined
     const existing = account.rules.find((rule) => {
-      if (rule.folder_id !== folderId || rule.scope !== scope) return false
+      if (rule.folder_id !== folderId) return false
       const ruleSeries = rule.meeting_id !== undefined ? seriesOfMeeting(rule.meeting_id) : rule.calendar_id !== undefined ? seriesOfCalendar(rule.calendar_id) : undefined
       if (ruleSeries !== undefined && anchorSeries !== undefined) return ruleSeries === anchorSeries
       return rule.meeting_id === meetingId && rule.calendar_id === calendarId
     })
+    const beforeMembers = account.folder_members[folderId] ?? []
     if (existing !== undefined) {
-      return { target: existing.rule_id, result: { outcome: "ok", rule_id: existing.rule_id, folder_id: folderId, scope, added_count: 0, already_on: true } }
+      const effectiveScope = existing.scope === "all" || scope === "all" ? "all" : "from_this"
+      const fromTime = effectiveScope === "all" ? Number.NEGATIVE_INFINITY : anchorStart(meetingId, calendarId)
+      const matching = anchorSeries === undefined ? (meetingId === undefined ? [] : [meetingId]) : seriesMembers(anchorSeries, fromTime).map((meeting) => meeting.id)
+      const newlyAdded = matching.filter((id) => !beforeMembers.includes(id))
+      if (effectiveScope !== existing.scope) existing.scope = effectiveScope
+      if (effectiveScope === "from_this") existing.starts_from = anchorStartText(meetingId, calendarId)
+      if (newlyAdded.length > 0) {
+        existing.added = [...new Set([...existing.added, ...newlyAdded])].sort()
+        account.folder_members[folderId] = [...new Set([...beforeMembers, ...matching])].sort()
+      }
+      return {
+        target: existing.rule_id,
+        result: {
+          outcome: "ok",
+          rule_id: existing.rule_id,
+          folder_id: folderId,
+          scope: effectiveScope,
+          added_count: newlyAdded.length,
+          already_on: true,
+          starts_from: existing.starts_from
+        }
+      }
     }
     const ruleId = `rule-${String(account.nextRule).padStart(2, "0")}`
     if (account.rules.some((rule) => rule.rule_id === ruleId)) throw new Error(`UNAVAILABLE: fixture rule id ${ruleId} already exists`)
     const fromTime = scope === "all" ? Number.NEGATIVE_INFINITY : anchorStart(meetingId, calendarId)
     const matching = anchorSeries === undefined ? (meetingId === undefined ? [] : [meetingId]) : seriesMembers(anchorSeries, fromTime).map((meeting) => meeting.id)
-    const beforeMembers = account.folder_members[folderId] ?? []
     const newlyAdded = matching.filter((id) => !beforeMembers.includes(id))
+    const startsFrom = scope === "from_this" ? anchorStartText(meetingId, calendarId) : STARTS_FROM
     account.rules.push({
       rule_id: ruleId,
       folder_id: folderId,
       scope,
-      starts_from: STARTS_FROM,
+      starts_from: startsFrom,
       ...(meetingId === undefined ? {} : { meeting_id: meetingId }),
       ...(calendarId === undefined ? {} : { calendar_id: calendarId }),
-      added: matching
+      added: newlyAdded
     })
     account.nextRule += 1
     if (matching.length > 0) {
@@ -786,7 +817,7 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
         folder_id: folderId,
         scope,
         added_count: newlyAdded.length,
-        starts_from: STARTS_FROM
+        starts_from: startsFrom
       }
     }
   }
@@ -888,7 +919,12 @@ function providerUpcoming(event: FixtureUpcoming): Record<string, unknown> {
   }
 }
 
-function providerMeeting(meeting: FixtureMeeting): Record<string, unknown> {
+function providerMeeting(meeting: FixtureMeeting, alias: Alias, state: FixtureState): Record<string, unknown> {
+  const account = state.accounts[alias]
+  const folders = account.folders
+    .filter((folder) => (account.folder_members[folder.id] ?? []).includes(meeting.id))
+    .map((folder) => ({ id: folder.id, name: folder.name }))
+    .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
   return {
     id: meeting.id,
     title: meeting.title,
@@ -899,7 +935,7 @@ function providerMeeting(meeting: FixtureMeeting): Record<string, unknown> {
     has_transcript: meeting.has_transcript,
     summary: meeting.summary,
     shared: false,
-    folders: null
+    folders: folders.length === 0 ? null : folders
   }
 }
 
@@ -920,7 +956,7 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
     const page = matched.slice(offset, offset + limit)
     const more = offset + limit < matched.length
     return {
-      meetings: page.map(providerMeeting),
+      meetings: page.map((meeting) => providerMeeting(meeting, alias, state)),
       count: page.length,
       has_more: more,
       ...(more ? { next_cursor: `n-${offset + limit}` } : {})
@@ -966,7 +1002,7 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
   if (tool === "get_meeting") {
     const meeting = state.meetings[alias].find((entry) => entry.id === args["meeting_id"])
     if (meeting === undefined) throw new Error("UNAVAILABLE: fixture get_meeting has no matching meeting")
-    return { ...providerMeeting(meeting), notes: readAccount(alias, state).notes[meeting.id] ?? "" }
+    return { ...providerMeeting(meeting, alias, state), notes: readAccount(alias, state).notes[meeting.id] ?? "" }
   }
   if (tool === "get_scratchpad_note") {
     const note = state.scratchpad[alias].find((entry) => entry.id === args["note_id"])
@@ -985,10 +1021,41 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
     const account = readAccount(alias, state)
     const folderId = typeof args["folder_id"] === "string" ? args["folder_id"] : ""
     const members = new Set(account.folder_members[folderId] ?? [])
-    return { meetings: state.meetings[alias].filter((entry) => members.has(entry.id)).map(providerMeeting), has_more: false }
+    const matched = state.meetings[alias]
+      .filter((entry) => members.has(entry.id))
+      .sort((left, right) => Date.parse(right.start_time) - Date.parse(left.start_time) || right.id.localeCompare(left.id))
+    const limit = typeof args["limit"] === "number" && Number.isSafeInteger(args["limit"]) ? args["limit"] : 25
+    const offset = typeof args["cursor"] === "string" && /^n-\d+$/.test(args["cursor"]) ? Number(args["cursor"].slice(2)) : 0
+    const page = matched.slice(offset, offset + limit)
+    const more = offset + limit < matched.length
+    return {
+      meetings: page.map((meeting) => providerMeeting(meeting, alias, state)),
+      count: page.length,
+      has_more: more,
+      ...(more ? { next_cursor: `n-${offset + limit}` } : {})
+    }
   }
   if (tool === "list_meeting_series") {
-    return { recurring: false, reason: "not_recurring", meetings: [], has_more: false }
+    const meetingId = typeof args["meeting_id"] === "string" ? args["meeting_id"] : ""
+    const meeting = state.meetings[alias].find((entry) => entry.id === meetingId)
+    if (meeting === undefined) throw new Error("UNAVAILABLE: fixture list_meeting_series has no matching meeting")
+    const series = state.meetings[alias]
+      .filter((entry) => entry.series_id === meeting.series_id)
+      .sort((left, right) => Date.parse(right.start_time) - Date.parse(left.start_time) || right.id.localeCompare(left.id))
+    const hasCalendarSeries = state.upcoming[alias].some((event) => event.series_id === meeting.series_id)
+    if (series.length <= 1) {
+      return { recurring: false, reason: hasCalendarSeries ? "not_recurring" : "no_calendar_event", meetings: [], has_more: false }
+    }
+    const limit = typeof args["limit"] === "number" && Number.isSafeInteger(args["limit"]) ? Math.min(args["limit"], 200) : 25
+    const offset = typeof args["cursor"] === "string" && /^n-\d+$/.test(args["cursor"]) ? Number(args["cursor"].slice(2)) : 0
+    const page = series.slice(offset, offset + limit)
+    const more = offset + limit < series.length
+    return {
+      recurring: true,
+      meetings: page.map((entry) => providerMeeting(entry, alias, state)),
+      has_more: more,
+      ...(more ? { next_cursor: `n-${offset + limit}` } : {})
+    }
   }
   if (tool === "get_meeting_participants_enriched") {
     const meeting = state.meetings[alias].find((entry) => entry.id === args["meeting_id"])
@@ -1010,7 +1077,7 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
     const url = typeof args["url"] === "string" ? args["url"] : ""
     const meeting = state.meetings[alias].find((entry) => url === entry.share_link || url === entry.id || url.endsWith(`/${entry.id}`))
     if (meeting === undefined) throw new Error("UNAVAILABLE: fixture resolve_share_link has no matching meeting")
-    return { ...providerMeeting(meeting), notes: readAccount(alias, state).notes[meeting.id] ?? "" }
+    return { ...providerMeeting(meeting, alias, state), notes: readAccount(alias, state).notes[meeting.id] ?? "" }
   }
   throw new Error(`UNAVAILABLE: fixture read tool ${tool} is not simulated`)
 }

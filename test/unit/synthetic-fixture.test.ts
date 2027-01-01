@@ -656,7 +656,8 @@ test("shared series filing covers every series meeting and remove_all works with
     folder_id: "fol-02",
     scope: "all",
     added_count: 0,
-    already_on: true
+    already_on: true,
+    starts_from: "2026-01-01T00:00:00Z"
   })
   assert.deepEqual(existing.effects, [], "finding the shared rule recorded no second effect")
   assert.deepEqual(state, beforeExisting, "finding the shared rule left the complete state unchanged")
@@ -687,6 +688,114 @@ test("shared series filing covers every series meeting and remove_all works with
       detail: { tool: "stop_adding_series_to_folder" }
     }
   ])
+})
+
+test("series rules record only newly filed meetings and preserve manual memberships on remove_added", async () => {
+  const state = createFixtureState()
+  const created = await callAdapter("create_folder", { name: "Fixture Manual Series" }, { state })
+  assert.equal((created.result as Record<string, unknown>)["folder_id"], "fol-02")
+  await callAdapter("add_meeting_to_folder", { meeting_id: "fixture-meeting-04", folder_id: "fol-02" }, { state })
+  const added = await callAdapter("add_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-03", scope: "all" }, { state })
+  assert.deepEqual(added.result, {
+    outcome: "added",
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "all",
+    added_count: 1,
+    starts_from: "2026-01-01T00:00:00Z"
+  })
+  assert.deepEqual(state.accounts.work.folder_members["fol-02"], ["fixture-meeting-03", "fixture-meeting-04"])
+  assert.deepEqual(state.accounts.work.rules.find((rule) => rule.rule_id === "rule-02")?.added, ["fixture-meeting-03"])
+  const removed = await callAdapter("stop_adding_series_to_folder", { rule_id: "rule-02", past_meetings: "remove_added" }, { state })
+  assert.equal((removed.result as Record<string, unknown>)["removed_count"], 1)
+  assert.deepEqual(state.accounts.work.folder_members["fol-02"], ["fixture-meeting-04"], "remove_added preserved the manually filed meeting")
+
+  const fresh = createFixtureState()
+  const second = await callAdapter("create_folder", { name: "Fixture From This" }, { state: fresh })
+  assert.equal((second.result as Record<string, unknown>)["folder_id"], "fol-02")
+  const fromThis = await callAdapter("add_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-04", scope: "from_this" }, { state: fresh })
+  assert.deepEqual(fromThis.result, {
+    outcome: "added",
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "from_this",
+    added_count: 1,
+    starts_from: "2026-11-23T10:00:00.000Z"
+  })
+  assert.deepEqual(fresh.accounts.work.folder_members["fol-02"], ["fixture-meeting-04"])
+  assert.deepEqual(fresh.accounts.work.rules.find((rule) => rule.rule_id === "rule-02")?.added, ["fixture-meeting-04"])
+})
+
+test("series rule identity is folder plus series regardless of scope", async () => {
+  const state = createFixtureState()
+  await callAdapter("create_folder", { name: "Fixture Shared Identity" }, { state })
+  const first = await callAdapter("add_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-03", scope: "from_this" }, { state })
+  assert.deepEqual(first.result, {
+    outcome: "added",
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "from_this",
+    added_count: 2,
+    starts_from: "2026-11-22T10:00:00.000Z"
+  })
+  const before = structuredClone(state)
+  const wider = await callAdapter("add_series_to_folder", { folder_id: "fol-02", meeting_id: "fixture-meeting-03", scope: "all" }, { state })
+  assert.deepEqual(wider.result, {
+    outcome: "ok",
+    rule_id: "rule-02",
+    folder_id: "fol-02",
+    scope: "all",
+    added_count: 0,
+    already_on: true,
+    starts_from: "2026-11-22T10:00:00.000Z"
+  })
+  assert.equal(state.accounts.work.rules.filter((rule) => rule.folder_id === "fol-02").length, 1, "the same folder and series remains one rule")
+  assert.equal(state.accounts.work.rules.find((rule) => rule.rule_id === "rule-02")?.scope, "all")
+  assert.deepEqual(state.accounts.work.folder_members["fol-02"], before.accounts.work.folder_members["fol-02"])
+})
+
+test("provider reads reflect folder memberships and actual series recurrence", async () => {
+  const state = createFixtureState()
+  const initial = structuredClone(state)
+  const searched = await callAdapter("search_meetings", { since: "2026-11-01T00:00:00.000Z", until: "2026-12-01T00:00:00.000Z", limit: 50 }, { state })
+  const searchResult = searched.result as { readonly meetings: readonly { readonly id: string; readonly folders: unknown }[] }
+  assert.deepEqual(
+    searchResult.meetings.find((meeting) => meeting.id === "fixture-meeting-03")?.folders,
+    [{ id: "fol-01", name: "Fixture Pilot" }],
+    "search_meetings reports the folders a meeting belongs to"
+  )
+  assert.equal(searchResult.meetings.find((meeting) => meeting.id === "fixture-meeting-02")?.folders, null)
+
+  const series03 = await callAdapter("list_meeting_series", { meeting_id: "fixture-meeting-03" }, { state })
+  const seriesResult = series03.result as {
+    readonly recurring: boolean
+    readonly meetings: readonly { readonly id: string; readonly folders: unknown }[]
+    readonly has_more: boolean
+  }
+  assert.equal(seriesResult.recurring, true)
+  assert.equal(seriesResult.has_more, false)
+  assert.deepEqual(seriesResult.meetings.map((meeting) => meeting.id), ["fixture-meeting-04", "fixture-meeting-03"], "occurrences are newest first and include the selected meeting")
+  for (const meeting of seriesResult.meetings) assert.deepEqual(meeting.folders, [{ id: "fol-01", name: "Fixture Pilot" }])
+  const series04 = await callAdapter("list_meeting_series", { meeting_id: "fixture-meeting-04" }, { state })
+  assert.deepEqual((series04.result as { readonly meetings: readonly { readonly id: string }[] }).meetings.map((meeting) => meeting.id), ["fixture-meeting-04", "fixture-meeting-03"])
+  const single = await callAdapter("list_meeting_series", { meeting_id: "fixture-meeting-02" }, { state })
+  assert.deepEqual(single.result, { recurring: false, reason: "no_calendar_event", meetings: [], has_more: false })
+  await assert.rejects(() => callAdapter("list_meeting_series", { meeting_id: "fixture-meeting-unknown" }, { state }), /UNAVAILABLE:/)
+  assert.deepEqual(state, initial, "provider reads changed no complete fixture state")
+
+  await callAdapter("add_meeting_to_folder", { meeting_id: "fixture-meeting-01", folder_id: "fol-01" }, { state })
+  const getMeeting = await callAdapter("get_meeting", { meeting_id: "fixture-meeting-01" }, { state })
+  assert.deepEqual((getMeeting.result as { readonly folders: unknown }).folders, [{ id: "fol-01", name: "Fixture Pilot" }])
+  const folderMeetings = await callAdapter("list_folder_meetings", { folder_id: "fol-01", limit: 2 }, { state })
+  const firstFolderPage = folderMeetings.result as {
+    readonly meetings: readonly { readonly id: string; readonly folders: unknown }[]
+    readonly has_more: boolean
+    readonly next_cursor?: string
+  }
+  assert.deepEqual(firstFolderPage.meetings.map((meeting) => meeting.id), ["fixture-meeting-04", "fixture-meeting-03"], "folder meetings are newest first and paginated")
+  assert.equal(firstFolderPage.has_more, true)
+  const nextFolderPage = await callAdapter("list_folder_meetings", { folder_id: "fol-01", limit: 2, cursor: firstFolderPage.next_cursor }, { state })
+  assert.deepEqual((nextFolderPage.result as { readonly meetings: readonly { readonly id: string }[] }).meetings.map((meeting) => meeting.id), ["fixture-meeting-01"])
 })
 
 test("the effect and state-check helpers catch missing, double, wrong and stale claims", async () => {

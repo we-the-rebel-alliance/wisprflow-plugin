@@ -466,6 +466,17 @@ const EXPECTED_READ_CALLS: Readonly<Record<string, readonly (readonly [string, R
   ]
 }
 
+const EXPECTED_CHANGED_REASONS: Readonly<Record<string, string>> = {
+  "wisprflow.notes-append": "notes-append",
+  "wisprflow.notes-edit": "notes-edit",
+  "wisprflow.folder-create": "folder-create",
+  "wisprflow.folder-rename": "folder-rename",
+  "wisprflow.folder-add-meeting": "folder-add-meeting",
+  "wisprflow.folder-remove-meeting": "folder-remove-meeting",
+  "wisprflow.folder-add-series": "folder-add-series",
+  "wisprflow.folder-remove-series": "folder-remove-series"
+}
+
 function exactProblems(label: string, actual: unknown, expected: unknown): string[] {
   if (canonicalJson(actual) === canonicalJson(expected)) return []
   return [`${label} differs from the independent expected answer: expected ${canonicalJson(expected)}, got ${canonicalJson(actual)}`]
@@ -823,12 +834,11 @@ test("all eight action pairs preview, decline, approve and replay through the by
       )
       assert.equal(canonicalJson(fixture.state.accounts.personal), canonicalJson(before.accounts.personal), `${action.id} personal sibling isolation`)
       assert.equal(canonicalJson(fixture.state.meetings), canonicalJson(before.meetings), `${action.id} meetings untouched`)
-      assert.equal(
-        host.emitted.slice(emittedBefore).filter((entry) => entry.event === "changed").length,
-        1,
-        `${action.id} emitted one changed nudge`
+      assert.deepEqual(
+        host.emitted.slice(emittedBefore),
+        [{ event: "changed", data: { capability: "wisprflow.meetings", account: "work", reason: EXPECTED_CHANGED_REASONS[action.id] } }],
+        `${action.id} emitted exactly one changed nudge with the exact capability, account and reason`
       )
-      assert.equal(host.emitted.slice(emittedBefore).length, 1, `${action.id} emitted only its changed nudge`)
 
       const afterCommitState = structuredClone(fixture.state)
       const afterCommitCalls = fixture.calls.length
@@ -849,7 +859,7 @@ test("all eight action pairs preview, decline, approve and replay through the by
       assert.equal(fixture.calls.length, afterCommitCalls, `${action.id} replay dispatched another attempt`)
       assert.equal(fixture.effects.length, afterCommitEffects, `${action.id} replay recorded another effect`)
       assert.equal(canonicalJson(fixture.state), canonicalJson(afterCommitState), `${action.id} replay changed state`)
-      assert.equal(host.emitted.length, afterCommitEvents, `${action.id} replay emitted another nudge`)
+      assert.deepEqual(host.emitted.slice(afterCommitEvents), [], `${action.id} replay emitted another nudge`)
     }
   } finally {
     await host?.close()
@@ -1309,14 +1319,37 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
         | { readonly ok: false }
     }
     const formatted = answerModule.formatMeetingAnswer({ event: firstEvent, viewerTimeZone: "America/New_York" })
-    assert.equal(formatted.ok, true)
-    if (formatted.ok) {
-      assert.equal(formatted.answer.occurredAtUtc, "2026-11-21T10:00:00.000Z")
-      assert.equal(formatted.answer.localDate, "2026-11-21")
-      assert.equal(formatted.answer.localTime, "05:00", "structured UTC renders in the viewer's local time")
-      assert.match(formatted.answer.text, /UTC offset: UTC-05:00/)
-      assert.equal(formatted.answer.text.includes("2026-11-21T10:00:00.000Z"), false)
-    }
+    assert.deepEqual(
+      formatted,
+      {
+        ok: true,
+        answer: {
+          text: [
+            'Meeting: "Fixture meeting two" ("fixture-meeting-02")',
+            'Account: "work"',
+            'Viewer time zone: "America/New_York"',
+            "Local date: 2026-11-21",
+            "Local time: 05:00",
+            "UTC offset: UTC-05:00",
+            'Share link: "https://notes.wisprflow.ai/shared/fixture-meeting-02"',
+            'Summary (not a transcript): "Fixture summary two."',
+            "Transcript: unavailable (missing_view_transcript: view_transcript text was not provided; the summary and the transcript flag are not a transcript)"
+          ].join("\n"),
+          account: "work",
+          meetingId: "fixture-meeting-02",
+          title: "Fixture meeting two",
+          occurredAtUtc: "2026-11-21T10:00:00.000Z",
+          viewerTimeZone: "America/New_York",
+          localDate: "2026-11-21",
+          localTime: "05:00",
+          utcOffset: "UTC-05:00",
+          shareLink: "https://notes.wisprflow.ai/shared/fixture-meeting-02",
+          summary: { kind: "summary", text: "Fixture summary two." },
+          transcript: { status: "unavailable", reason: "missing_view_transcript" }
+        }
+      },
+      "the formatted meeting answer has the exact rendered local time and complete envelope"
+    )
     await host.close()
     host = undefined
 
