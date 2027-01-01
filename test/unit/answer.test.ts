@@ -72,12 +72,20 @@ test("the shipped formatter renders both repeated DST clock times and the local-
   assert.equal(localDay.answer.localDate, "2026-11-01")
   assert.equal(localDay.answer.localTime, "22:30")
   assert.equal(localDay.answer.utcOffset, "UTC-05:00")
+  for (const [answer, rawUtc] of [
+    [before.answer, "2026-11-01T05:30:00.000Z"],
+    [after.answer, "2026-11-01T06:30:00.000Z"],
+    [localDay.answer, "2026-11-02T03:30:00.000Z"],
+  ] as const) {
+    assert.equal(answer.occurredAtUtc, rawUtc, "structured occurredAtUtc keeps the exact UTC instant")
+    assert.equal(answer.text.includes(rawUtc), false, "displayed text never shows raw UTC")
+    assert.equal(answer.text.split("\n").some((line) => line.startsWith("UTC:")), false, "displayed text has no raw UTC line")
+  }
   assert.equal(
     before.answer.text,
     [
       'Meeting: "Before the clock change" ("boundary-before")',
       'Account: "work"',
-      "UTC: 2026-11-01T05:30:00.000Z",
       'Viewer time zone: "America/New_York"',
       "Local date: 2026-11-01",
       "Local time: 01:30",
@@ -91,7 +99,7 @@ test("the shipped formatter renders both repeated DST clock times and the local-
   assert.match(after.answer.text, /Share link: "https:\/\/notes\.wisprflow\.ai\/shared\/boundary-after"/)
   assert.match(after.answer.text, /Summary \(not a transcript\): "Summary wording after the clock change\."/)
   assert.match(after.answer.text, /Transcript \(view_transcript\): "Exact transcript wording after the clock change\."/)
-  assert.match(localDay.answer.text, /UTC: 2026-11-02T03:30:00\.000Z\n.*\nLocal date: 2026-11-01\nLocal time: 22:30/)
+  assert.match(localDay.answer.text, /Viewer time zone: "America\/New_York"\nLocal date: 2026-11-01\nLocal time: 22:30\nUTC offset: UTC-05:00/)
   assert.match(localDay.answer.text, /Share link: "https:\/\/notes\.wisprflow\.ai\/shared\/boundary-local-day"/)
 })
 
@@ -136,6 +144,9 @@ test("the local runtime tzdb gives accurate Vancouver, Almaty historical and New
       { localDate, localTime, utcOffset },
       `${viewerTimeZone} ${occurred_at}`,
     )
+    assert.equal(result.occurredAtUtc, occurred_at, "structured occurredAtUtc keeps the raw UTC instant")
+    assert.equal(result.text.includes(occurred_at), false, `${viewerTimeZone} displayed text keeps raw UTC out`)
+    assert.equal(result.text.split("\n").some((line) => line.startsWith("UTC:")), false)
   }
 })
 

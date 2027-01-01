@@ -9533,7 +9533,6 @@ function formatMeetingAnswer(input) {
     const lines = [
       `Meeting: ${JSON.stringify(title)} (${JSON.stringify(meetingId)})`,
       `Account: ${JSON.stringify(account)}`,
-      `UTC: ${instant.text}`,
       `Viewer time zone: ${JSON.stringify(viewerTimeZone)}`,
       `Local date: ${zone.localDate}`,
       `Local time: ${zone.localTime}`,

@@ -4,7 +4,8 @@
  * This public package entry (`@we-the-rebel-alliance/wisprflow-plugin/answer`) takes one `events_list` meeting, an
  * explicit viewer IANA time zone and an optional exact `view_transcript` source. It renders a plain-text answer with
  * the local date, local clock, UTC offset, the meeting's share link, the provider summary labelled as a summary, and
- * exact `view_transcript` text only when that source matches the same meeting and account.
+ * exact `view_transcript` text only when that source matches the same meeting and account. Raw UTC is exposed only in
+ * the structured `occurredAtUtc` field, never in the displayed text.
  *
  * The local runtime's Node Intl/ICU tzdb is the time-zone oracle: no static IANA table is embedded, and a runtime
  * without Intl.DateTimeFormat or its time-zone data returns an explicit unavailable result. It is a pure function: no
@@ -420,7 +421,6 @@ export function formatMeetingAnswer(input: MeetingAnswerInput): FormatMeetingAns
     const lines = [
       `Meeting: ${JSON.stringify(title)} (${JSON.stringify(meetingId)})`,
       `Account: ${JSON.stringify(account)}`,
-      `UTC: ${instant.text}`,
       `Viewer time zone: ${JSON.stringify(viewerTimeZone)}`,
       `Local date: ${zone.localDate}`,
       `Local time: ${zone.localTime}`,

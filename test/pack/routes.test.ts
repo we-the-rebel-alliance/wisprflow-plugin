@@ -21,6 +21,7 @@ interface RenderedAnswer {
   readonly text: string
   readonly account: string
   readonly meetingId: string
+  readonly occurredAtUtc: string
   readonly localDate: string
   readonly localTime: string
   readonly utcOffset: string
@@ -154,7 +155,6 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
         [
           'Meeting: "Before the clock change" ("boundary-before")',
           'Account: "work"',
-          "UTC: 2026-11-01T05:30:00.000Z",
           'Viewer time zone: "America/New_York"',
           "Local date: 2026-11-01",
           "Local time: 01:30",
@@ -164,6 +164,9 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
           'Transcript (view_transcript): "Exact transcript wording before the clock change."',
         ].join("\n"),
       )
+      assert.equal(beforeResult.answer.occurredAtUtc, "2026-11-01T05:30:00.000Z")
+      assert.equal(beforeResult.answer.text.includes("2026-11-01T05:30:00.000Z"), false, "displayed text never shows raw UTC")
+      assert.equal(beforeResult.answer.text.split("\n").some((line) => line.startsWith("UTC:")), false)
       const missingIntl = withoutIntl({ event: firstEvent, viewerTimeZone: "America/New_York", transcript: transcriptFor("boundary-before") })
       assert.equal(missingIntl.ok, false)
       if (!missingIntl.ok) {
@@ -177,6 +180,8 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
           { localDate: vancouver.answer.localDate, localTime: vancouver.answer.localTime, utcOffset: vancouver.answer.utcOffset },
           { localDate: "2026-12-25", localTime: "00:30", utcOffset: "UTC-07:00" },
         )
+        assert.equal(vancouver.answer.occurredAtUtc, "2026-12-25T07:30:00.000Z")
+        assert.equal(vancouver.answer.text.includes("2026-12-25T07:30:00.000Z"), false)
       }
       const almatyPast = format({ event: { ...firstEvent, occurred_at: "2020-01-01T00:00:00.000Z" }, viewerTimeZone: "Asia/Almaty" })
       assert.equal(almatyPast.ok, true)
@@ -185,6 +190,8 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
           { localDate: almatyPast.answer.localDate, localTime: almatyPast.answer.localTime, utcOffset: almatyPast.answer.utcOffset },
           { localDate: "2020-01-01", localTime: "06:00", utcOffset: "UTC+06:00" },
         )
+        assert.equal(almatyPast.answer.occurredAtUtc, "2020-01-01T00:00:00.000Z")
+        assert.equal(almatyPast.answer.text.includes("2020-01-01T00:00:00.000Z"), false)
       }
       const missingTranscript = format({ event: firstEvent, viewerTimeZone: "America/New_York" })
       assert.equal(missingTranscript.ok, true)
@@ -287,7 +294,6 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
         [
           'Meeting: "After the clock change" ("boundary-after")',
           'Account: "work"',
-          "UTC: 2026-11-01T06:30:00.000Z",
           'Viewer time zone: "America/New_York"',
           "Local date: 2026-11-01",
           "Local time: 01:30",
@@ -297,6 +303,9 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
           'Transcript (view_transcript): "Exact transcript wording after the clock change."',
         ].join("\n"),
       )
+      assert.equal(afterResult.answer.occurredAtUtc, "2026-11-01T06:30:00.000Z")
+      assert.equal(afterResult.answer.text.includes("2026-11-01T06:30:00.000Z"), false, "displayed text never shows raw UTC")
+      assert.equal(afterResult.answer.text.split("\n").some((line) => line.startsWith("UTC:")), false)
       assert.equal(beforeResult.answer.localTime, afterResult.answer.localTime, "both clock repeats show 01:30")
       assert.ok(typeof next.cursor === "string" && next.cursor.length > 0)
       assert.equal(next.more, true)
@@ -324,7 +333,6 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
         [
           'Meeting: "Local day boundary" ("boundary-local-day")',
           'Account: "work"',
-          "UTC: 2026-11-02T03:30:00.000Z",
           'Viewer time zone: "America/New_York"',
           "Local date: 2026-11-01",
           "Local time: 22:30",
@@ -334,6 +342,9 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
           'Transcript (view_transcript): "Exact transcript wording at the local day boundary."',
         ].join("\n"),
       )
+      assert.equal(localDayResult.answer.occurredAtUtc, "2026-11-02T03:30:00.000Z")
+      assert.equal(localDayResult.answer.text.includes("2026-11-02T03:30:00.000Z"), false, "displayed text never shows raw UTC")
+      assert.equal(localDayResult.answer.text.split("\n").some((line) => line.startsWith("UTC:")), false)
       await host.close()
       host = undefined
 
@@ -386,6 +397,9 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
             assert.equal(longRendered.answer.summary.text.includes("no table."), true)
             assert.equal(longRendered.answer.summary.text.includes("notable."), false)
           }
+          const rawUtc = String(longEvent["occurred_at"])
+          assert.equal(longRendered.answer.occurredAtUtc, rawUtc)
+          assert.equal(longRendered.answer.text.includes(rawUtc), false, "displayed long-summary text never shows raw UTC")
         }
       }
       const longEvent = longById.get("boundary-long-1")
@@ -484,6 +498,8 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
           { localDate: utcZone.answer.localDate, localTime: utcZone.answer.localTime, utcOffset: utcZone.answer.utcOffset },
           { localDate: "2026-11-01", localTime: "05:30", utcOffset: "UTC+00:00" },
         )
+        assert.equal(utcZone.answer.occurredAtUtc, "2026-11-01T05:30:00.000Z")
+        assert.equal(utcZone.answer.text.includes("2026-11-01T05:30:00.000Z"), false)
       }
 
       // A declined edit through the packed tarball writes nothing and emits no changed event.

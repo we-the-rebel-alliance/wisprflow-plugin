@@ -77,8 +77,9 @@ const result = formatMeetingAnswer({
 })
 ```
 
-`result.ok` is `true` with `result.answer.text` and structured fields for the local date, local clock, UTC offset,
-share link, summary and transcript, or `false` with an explicit `INVALID_TIME_ZONE`, `TIME_ZONE_UNAVAILABLE`,
+`result.ok` is `true` with `result.answer.text` showing the local date, local clock and UTC offset (never the raw UTC
+`occurred_at` timestamp), plus structured fields including `occurredAtUtc`, share link, summary and transcript, or
+`false` with an explicit `INVALID_TIME_ZONE`, `TIME_ZONE_UNAVAILABLE`,
 `INVALID_EVENT`, `INVALID_UTC_TIMESTAMP` or `UNSAFE_INPUT` error. The formatter requires a local Node runtime with
 full ICU time-zone data: it uses `Intl.DateTimeFormat` and the runtime's bundled tzdb as the authoritative IANA oracle,
 does not embed static zone rules, and does not invent DST labels; the UTC offset is the runtime's accurate offset,

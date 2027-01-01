@@ -84,7 +84,8 @@ embed static zone rules or invent DST labels, and renders an actual `events_list
 accurate UTC offset, safe quoted share link, summary and exact matching `view_transcript` text. A runtime without
 `Intl` returns `TIME_ZONE_UNAVAILABLE`; Code Mode cannot import the package entry as is. `test/unit/answer.test.ts`
 proves the local runtime tzdb coverage (including `America/Vancouver`, historical `Asia/Almaty` and New York), both
-repeated DST clock times, the local-day boundary, no-Intl unavailability, fixed numeric offset zone refusals with
+repeated DST clock times, the local-day boundary, structured `occurredAtUtc` preserved while displayed text contains no
+raw UTC timestamp, no-Intl unavailability, fixed numeric offset zone refusals with
 genuine IANA names and `UTC` preserved, genuine long summaries split across `text`/`sections[]` joined exactly at
 spaces, newlines, tabs, CRLF and multi-section boundaries, malformed or out-of-order `Summary (part N)` section rows,
 genuine Wispr share URLs versus arbitrary protocol/authority/userinfo refusals and unavailable wording,
@@ -135,7 +136,8 @@ Machine checks verify the emitted UTC instant, meeting link, summary text and `t
 `formatMeetingAnswer` rendered answer for all three rows from packed host outputs through the local Node runtime's
 `Intl`/ICU tzdb (verified here with Node 24.22.3 and tzdb `2026e`; no-`Intl` returns `TIME_ZONE_UNAVAILABLE`), the
 genuine split long summary joined across `text` and `sections[]`, and missing, conflicting-source, unsafe/control and
-invalid-zone controls. The rendered answer contains the local date, local clock and accurate UTC offset above, JSON
+invalid-zone controls. The rendered answer contains the local date, local clock and accurate UTC offset above and never exposes the raw UTC
+`occurred_at` timestamp in displayed text (the structured `occurredAtUtc` field keeps it), JSON
 quotes untrusted values so labels cannot be forged, keeps only genuine `https://notes.wisprflow.ai/shared/...` share
 links (or the explicit unavailable line), refuses directional override/isolate controls and fixed numeric offsets,
 labels the summary as a summary, and includes exact `view_transcript` text only for the matching meeting and account. The synthetic direct transcript-only quote for
