@@ -13,6 +13,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { OpenCode } from "@opencode/sdk"
 import { Plugin } from "@opencode/plugin"
+import type { Host } from "../../src/provider/client.ts"
 import { fakeHost, OPTIONS } from "./handlers.ts"
 import { until } from "./until.ts"
 
@@ -40,11 +41,25 @@ interface HostClient {
     }): Promise<{ output?: unknown }>
   }
   readonly permission: {
-    list(input: { sessionID: string }): Promise<readonly { id: string; action?: string; resources?: readonly string[] }[]>
+    list(input: { sessionID: string }): Promise<
+      readonly {
+        readonly id: string
+        readonly sessionID: string
+        readonly action: string
+        readonly resources: readonly string[]
+        readonly save?: readonly string[]
+        readonly metadata?: Readonly<Record<string, unknown>>
+        readonly source?: Readonly<Record<string, unknown>>
+        readonly message?: string
+      }[]
+    >
     reply(input: { sessionID: string; requestID: string; decision: string; message?: string }): Promise<void>
   }
   readonly skill: {
     list(input: { location: { directory: string } }): Promise<{ data: readonly { id?: string; name?: string; content?: string }[] }>
+  }
+  readonly mcp: {
+    list(input: { location: { directory: string } }): Promise<{ data: readonly { name?: string; status?: { status?: string } }[] }>
   }
   close(): Promise<void>
 }
@@ -52,36 +67,78 @@ interface HostClient {
 let sequence = 0
 
 /** Start one embedded host with the bundle at `entry`, wired to `fake` as its vendor. */
-export async function startWisprFlowHost(options: {
+export async function startWisprFlowHost<F extends { readonly host: Host } = ReturnType<typeof fakeHost>>(options: {
   readonly entry: string
   readonly root: string
-  readonly fake?: ReturnType<typeof fakeHost>
+  readonly fake?: F
   /** Fix only the plugin runtime's captured clock during setup for a deterministic fixture, then restore Date.now. */
   readonly clock?: number
+  /** Override the plugin options for a test; the existing suite keeps the two-account default. */
+  readonly options?: Readonly<Record<string, unknown>>
+  /** Expose the fake host's tool entries to the contract tool transform so raw MCP wrappers can be exercised. */
+  readonly exposeHostTools?: boolean
+  /** Reuse one OpenCode storage directory for a durable reopen instead of allocating a fresh one. */
+  readonly storageKey?: string
 }): Promise<{
   readonly client: HostClient
   readonly directory: string
-  readonly fake: ReturnType<typeof fakeHost>
+  readonly fake: F
   readonly emitted: Emitted[]
+  readStorage(key: string): Promise<unknown>
   close(): Promise<void>
 }> {
-  const fake = options.fake ?? fakeHost()
-  const base = join(options.root, `opencode-${++sequence}`)
+  const fake = options.fake ?? (fakeHost() as unknown as F)
+  const base = join(options.root, options.storageKey ?? `opencode-${++sequence}`)
   const directory = join(base, "work")
   const config = join(base, "config")
   mkdirSync(directory, { recursive: true })
   mkdirSync(config, { recursive: true })
   const emitted: Emitted[] = []
+  let capturedStorage: { readonly get: (key: string) => Promise<unknown> } | undefined
   const shipped = (await import(pathToFileURL(options.entry).href)) as {
     default: { id: string; setup: (context: never, register?: unknown) => Promise<unknown> | unknown }
   }
   const wrapped = Plugin.define({
     id: shipped.default.id,
     async setup(context) {
+      capturedStorage = (context as unknown as { readonly storage?: { readonly get: (key: string) => Promise<unknown> } }).storage
       const proxied = new Proxy(context, {
         get(target, key, receiver) {
-          if (key === "options") return OPTIONS
-          if (key === "tool") return { ...target.tool, list: async () => await fake.host.tools() }
+          if (key === "options") return options.options ?? OPTIONS
+          if (key === "tool") {
+            const tool = {
+              ...target.tool,
+              list: async () => await fake.host.tools(),
+              ...(options.exposeHostTools === true
+                ? {
+                    transform: async (callback: (editor: Record<string, unknown>) => unknown) => {
+                      const hosted = await fake.host.tools()
+                      return target.tool.transform((realEditor) => {
+                        const fakeEntries = [...hosted]
+                        const editor = {
+                          list: () => [...realEditor.list(), ...fakeEntries],
+                          get: (id: string) => fakeEntries.find((entry) => entry.id === id) ?? realEditor.get(id),
+                          add: (entry: unknown) => (realEditor.add as unknown as (entry: unknown) => unknown)(entry),
+                          update: (id: string, update: (entry: unknown) => void) => {
+                            const fake = fakeEntries.find((entry) => entry.id === id)
+                            if (fake !== undefined) update(fake)
+                            else (realEditor.update as unknown as (id: string, update: (entry: unknown) => void) => unknown)(id, update)
+                          },
+                          remove: (id: string) => {
+                            const index = fakeEntries.findIndex((entry) => entry.id === id)
+                            if (index >= 0) fakeEntries.splice(index, 1)
+                            else (realEditor.remove as unknown as (id: string) => unknown)(id)
+                          },
+                          namespace: (entry: unknown) => (realEditor.namespace as unknown as (entry: unknown) => unknown)(entry)
+                        }
+                        return callback(editor)
+                      })
+                    }
+                  }
+                : {})
+            }
+            return tool
+          }
           if (key === "mcp") return { ...target.mcp, list: async () => ({ data: await fake.host.servers() }) }
           if (key === "integration") {
             return {
@@ -177,6 +234,10 @@ export async function startWisprFlowHost(options: {
     directory,
     fake,
     emitted,
+    async readStorage(key: string): Promise<unknown> {
+      if (capturedStorage === undefined) throw new Error("the embedded host exposes no plugin storage")
+      return await capturedStorage.get(key)
+    },
     async close() {
       await client.close().catch(() => undefined)
     },
