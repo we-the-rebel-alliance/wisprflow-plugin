@@ -7,6 +7,7 @@ import { decodeBoundCursor, encodeBoundCursor } from "@we-the-rebel-alliance/plu
 import { EVENT_LIMITS, resultProblems, SourceError, type EventsListResult, type EventsOwner } from "@we-the-rebel-alliance/plugin-contract/events"
 import { findSource } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { acceptAnswer } from "@we-the-rebel-alliance/plugin-contract/read"
+import { formatMeetingAnswer } from "../../src/answer.ts"
 import { manifest, packageName } from "../../src/manifest.ts"
 import {
   listEvents,
@@ -165,25 +166,6 @@ test("each meeting is one event: attendees and a shared meeting's owner as actor
   })
 })
 
-/**
- * A worked fixed-viewer-zone example of an emitted UTC instant, with its offset, through the runtime's zone rules.
- * This only grounds the fixture timestamps; it is not plugin output and does not verify a model answer.
- */
-function viewerTime(iso: string, timeZone: string): { readonly local: string; readonly offset: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZoneName: "longOffset",
-  }).formatToParts(new Date(iso))
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? ""
-  return { local: `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`, offset: part("timeZoneName") }
-}
-
 test("meeting events keep UTC instants, share links, summary wording and transcript labels distinct for a fixed viewer-zone example across local-day and daylight-saving boundaries", async () => {
   const page = await list(wisprflow(10, BOUNDARY_MEETINGS))({ since: "2026-11-01", limit: 10 })
   const byId = new Map(page.events.map((event) => [event.external_id, event]))
@@ -205,16 +187,38 @@ test("meeting events keep UTC instants, share links, summary wording and transcr
   const occurred = (id: string) => String(byId.get(id)?.occurred_at)
   assert.equal(occurred("boundary-before"), "2026-11-01T05:30:00.000Z")
   assert.equal(occurred("boundary-after"), "2026-11-01T06:30:00.000Z")
-  // The worked example maps those emitted instants into a fixed viewer zone; the plugin itself emits UTC.
-  const before = viewerTime(occurred("boundary-before"), "America/New_York")
-  const after = viewerTime(occurred("boundary-after"), "America/New_York")
-  const localDay = viewerTime(occurred("boundary-local-day"), "America/New_York")
-  assert.deepEqual(before, { local: "2026-11-01 01:30", offset: "GMT-04:00" })
-  assert.deepEqual(after, { local: "2026-11-01 01:30", offset: "GMT-05:00" })
-  assert.equal(before.local, after.local, "the two sides of the daylight-saving change share a wall-clock time")
-  assert.notEqual(before.offset, after.offset, "the viewer offset follows the daylight-saving boundary")
+  // The shipped formatter maps those emitted UTC instants into the fixed viewer zone; the source itself stays UTC.
+  const formatted = (id: string) => {
+    const event = byId.get(id)
+    const meeting = BOUNDARY_MEETINGS.find((entry) => entry.id === id)
+    assert.ok(event !== undefined && meeting !== undefined, id)
+    const result = formatMeetingAnswer({
+      event,
+      viewerTimeZone: "America/New_York",
+      transcript: { source: "view_transcript", account: "work", meeting_id: id, text: meeting.transcript ?? "" },
+    })
+    if (!result.ok) throw new Error(`${id}: ${result.error.code}: ${result.error.what}`)
+    return result.answer
+  }
+  const before = formatted("boundary-before")
+  const after = formatted("boundary-after")
+  const localDay = formatted("boundary-local-day")
+  assert.deepEqual(
+    { date: before.localDate, time: before.localTime, offset: before.utcOffset, isDst: before.isDst },
+    { date: "2026-11-01", time: "01:30", offset: "UTC-04:00", isDst: true },
+  )
+  assert.deepEqual(
+    { date: after.localDate, time: after.localTime, offset: after.utcOffset, isDst: after.isDst },
+    { date: "2026-11-01", time: "01:30", offset: "UTC-05:00", isDst: false },
+  )
+  assert.equal(before.localTime, after.localTime, "the two sides of the daylight-saving change share a wall-clock time")
+  assert.notEqual(before.utcOffset, after.utcOffset, "the viewer offset follows the daylight-saving boundary")
   assert.equal(occurred("boundary-local-day"), "2026-11-02T03:30:00.000Z")
-  assert.deepEqual(localDay, { local: "2026-11-01 22:30", offset: "GMT-05:00" }, "the UTC date differs from the viewer's local day")
+  assert.deepEqual(
+    { date: localDay.localDate, time: localDay.localTime, offset: localDay.utcOffset, isDst: localDay.isDst },
+    { date: "2026-11-01", time: "22:30", offset: "UTC-05:00", isDst: false },
+    "the UTC date differs from the viewer's local day",
+  )
 })
 
 test("labels come only from supplied flags, and private notes or transcript bodies never enter the event", async () => {

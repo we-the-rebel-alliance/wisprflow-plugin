@@ -4,8 +4,9 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { test } from "node:test"
 import { defaultExecutionPath } from "@we-the-rebel-alliance/plugin-contract/execution"
 import { BOUNDARY_MEETINGS } from "../support/fake.ts"
@@ -15,6 +16,21 @@ const repo = fileURLToPath(new URL("../..", import.meta.url))
 const VERSION = "2.6.7"
 const FIXED_NOW = Date.parse("2026-11-25T09:00:00.000Z")
 const SINCE = "2026-11-01"
+
+interface RenderedAnswer {
+  readonly text: string
+  readonly account: string
+  readonly meetingId: string
+  readonly localDate: string
+  readonly localTime: string
+  readonly utcOffset: string
+  readonly isDst: boolean
+  readonly transcript: { readonly status: "available"; readonly text: string } | { readonly status: "unavailable"; readonly reason: string }
+}
+
+type FormatAnswer = (input: { readonly event: unknown; readonly viewerTimeZone: unknown; readonly transcript?: unknown | null }) =>
+  | { readonly ok: true; readonly answer: RenderedAnswer }
+  | { readonly ok: false; readonly error: { readonly code: string; readonly what: string } }
 
 function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): string {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", env })
@@ -38,20 +54,10 @@ function isolated(base: string): NodeJS.ProcessEnv {
   return env
 }
 
-/** A worked fixed-viewer-zone example of an emitted UTC instant, with its offset; not a plugin answer formatter. */
-function viewerTime(iso: string, timeZone: string): { readonly local: string; readonly offset: string } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZoneName: "longOffset",
-  }).formatToParts(new Date(iso))
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? ""
-  return { local: `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`, offset: part("timeZoneName") }
+function transcriptFor(meetingId: string, overrides: Record<string, unknown> = {}) {
+  const meeting = BOUNDARY_MEETINGS.find((entry) => entry.id === meetingId)
+  assert.ok(meeting !== undefined, meetingId)
+  return { source: "view_transcript", account: "work", meeting_id: meetingId, text: meeting.transcript ?? "", ...overrides }
 }
 
 test("the packed tarball serves meeting attribution, cursor continuation, a declined edit and a recovered append", { timeout: 300_000 }, async () => {
@@ -69,6 +75,11 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
     const installed = join(project, "node_modules", "@we-the-rebel-alliance", "wisprflow-plugin")
     assert.ok(readdirSync(join(installed, "dist")).includes("index.js"), "the tarball ships dist/index.js")
     const entry = join(installed, "dist", "index.js")
+    const resolveFromProject = createRequire(join(project, "package.json"))
+    const answerEntry = resolveFromProject.resolve("@we-the-rebel-alliance/wisprflow-plugin/answer")
+    assert.equal(answerEntry, join(installed, "dist", "answer.js"), "the public answer export resolves from the packed install")
+    const answerModule = (await import(pathToFileURL(answerEntry).href)) as { readonly formatMeetingAnswer: FormatAnswer }
+    const formatMeetingAnswer = answerModule.formatMeetingAnswer
 
     const hostBase = join(work, "host")
     mkdirSync(hostBase)
@@ -105,6 +116,16 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       assert.match(guidance, /local time converted from Wispr Flow's UTC timestamp with the viewer's own\s+time zone, including daylight-saving boundaries/)
       assert.match(guidance, /quote transcript wording only\s+from `view_transcript`, never from a summary/)
       assert.match(guidance, /each\s+meeting's existing share link/)
+      const format = (input: { readonly event: unknown; readonly viewerTimeZone: unknown; readonly transcript?: unknown | null }) => {
+        const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Intl")
+        try {
+          Object.defineProperty(globalThis, "Intl", { value: undefined, configurable: true })
+          return formatMeetingAnswer(input)
+        } finally {
+          if (descriptor === undefined) delete (globalThis as { Intl?: unknown }).Intl
+          else Object.defineProperty(globalThis, "Intl", descriptor)
+        }
+      }
       const first = await rpc(host, "events_list", session, { source: "wisprflow", account: "work", since: SINCE, limit: 1 })
       const page = first.output as { readonly cursor?: string; readonly more?: boolean; readonly events: readonly { external_id: string; text: string; url?: string | null; labels?: readonly string[]; occurred_at: string }[] }
       assert.equal(page.events[0]?.external_id, "boundary-before")
@@ -114,7 +135,68 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       assert.equal(page.events[0]?.labels?.includes("transcript"), true)
       assert.equal(JSON.stringify(page).includes("Exact transcript wording"), false)
       assert.equal(JSON.stringify(page).includes("Private notes"), false)
-      assert.deepEqual(viewerTime(String(page.events[0]?.occurred_at), "America/New_York"), { local: "2026-11-01 01:30", offset: "GMT-04:00" })
+      const firstEvent = page.events[0]
+      assert.ok(firstEvent !== undefined)
+      const beforeResult = format({ event: firstEvent, viewerTimeZone: "America/New_York", transcript: transcriptFor("boundary-before") })
+      if (!beforeResult.ok) throw new Error(`${beforeResult.error.code}: ${beforeResult.error.what}`)
+      assert.deepEqual(
+        {
+          localDate: beforeResult.answer.localDate,
+          localTime: beforeResult.answer.localTime,
+          utcOffset: beforeResult.answer.utcOffset,
+          isDst: beforeResult.answer.isDst,
+        },
+        { localDate: "2026-11-01", localTime: "01:30", utcOffset: "UTC-04:00", isDst: true },
+      )
+      assert.equal(
+        beforeResult.answer.text,
+        [
+          "Meeting: Before the clock change (boundary-before)",
+          "Account: work",
+          "UTC: 2026-11-01T05:30:00.000Z",
+          "Viewer time zone: America/New_York",
+          "Local date: 2026-11-01",
+          "Local time: 01:30",
+          "UTC offset: UTC-04:00",
+          "DST: yes (daylight saving time, UTC offset UTC-04:00)",
+          "Share link: https://notes.wisprflow.ai/shared/boundary-before",
+          "Summary (not a transcript): Summary wording before the clock change.",
+          "Transcript (view_transcript): Exact transcript wording before the clock change.",
+        ].join("\n"),
+      )
+      const missingTranscript = format({ event: firstEvent, viewerTimeZone: "America/New_York" })
+      assert.equal(missingTranscript.ok, true)
+      if (missingTranscript.ok) {
+        assert.deepEqual(missingTranscript.answer.transcript, { status: "unavailable", reason: "missing_view_transcript" })
+        assert.match(missingTranscript.answer.text, /Transcript: unavailable \(missing_view_transcript:/)
+        assert.doesNotMatch(missingTranscript.answer.text, /Transcript \(view_transcript\):/)
+        assert.match(missingTranscript.answer.text, /Summary \(not a transcript\): Summary wording before the clock change\./)
+      }
+      const wrongSource = format({
+        event: firstEvent,
+        viewerTimeZone: "America/New_York",
+        transcript: transcriptFor("boundary-before", { source: "view_content", text: "Conflicting packed view_content wording." }),
+      })
+      assert.equal(wrongSource.ok, true)
+      if (wrongSource.ok) {
+        assert.deepEqual(wrongSource.answer.transcript, { status: "unavailable", reason: "wrong_transcript_source" })
+        assert.doesNotMatch(wrongSource.answer.text, /Conflicting packed view_content wording\./)
+      }
+      for (const conflict of [
+        transcriptFor("boundary-before", { account: "personal", text: "Conflicting packed account wording." }),
+        transcriptFor("boundary-after", { account: "work", text: "Conflicting packed meeting wording." }),
+      ]) {
+        const result = format({ event: firstEvent, viewerTimeZone: "America/New_York", transcript: conflict })
+        assert.equal(result.ok, true)
+        if (!result.ok) continue
+        assert.deepEqual(result.answer.transcript, { status: "unavailable", reason: "view_transcript_conflict" })
+        assert.equal(result.answer.account, "work")
+        assert.equal(result.answer.meetingId, "boundary-before")
+        assert.equal(result.answer.text.includes(String(conflict.text)), false)
+      }
+      const invalidZone = format({ event: firstEvent, viewerTimeZone: "Not/AZone" })
+      assert.equal(invalidZone.ok, false)
+      if (!invalidZone.ok) assert.equal(invalidZone.error.code, "INVALID_TIME_ZONE")
       assert.ok(typeof page.cursor === "string" && page.cursor.length > 0)
       assert.equal(page.more, true)
       const cursor = page.cursor
@@ -129,7 +211,36 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       assert.equal(next.events[0]?.text, "Summary wording after the clock change.")
       assert.equal(next.events[0]?.url, "https://notes.wisprflow.ai/shared/boundary-after")
       assert.equal(next.events[0]?.labels?.includes("transcript"), true)
-      assert.deepEqual(viewerTime(String(next.events[0]?.occurred_at), "America/New_York"), { local: "2026-11-01 01:30", offset: "GMT-05:00" })
+      const afterEvent = next.events[0]
+      assert.ok(afterEvent !== undefined)
+      const afterResult = format({ event: afterEvent, viewerTimeZone: "America/New_York", transcript: transcriptFor("boundary-after") })
+      if (!afterResult.ok) throw new Error(`${afterResult.error.code}: ${afterResult.error.what}`)
+      assert.deepEqual(
+        {
+          localDate: afterResult.answer.localDate,
+          localTime: afterResult.answer.localTime,
+          utcOffset: afterResult.answer.utcOffset,
+          isDst: afterResult.answer.isDst,
+        },
+        { localDate: "2026-11-01", localTime: "01:30", utcOffset: "UTC-05:00", isDst: false },
+      )
+      assert.equal(
+        afterResult.answer.text,
+        [
+          "Meeting: After the clock change (boundary-after)",
+          "Account: work",
+          "UTC: 2026-11-01T06:30:00.000Z",
+          "Viewer time zone: America/New_York",
+          "Local date: 2026-11-01",
+          "Local time: 01:30",
+          "UTC offset: UTC-05:00",
+          "DST: no (standard time, UTC offset UTC-05:00)",
+          "Share link: https://notes.wisprflow.ai/shared/boundary-after",
+          "Summary (not a transcript): Summary wording after the clock change.",
+          "Transcript (view_transcript): Exact transcript wording after the clock change.",
+        ].join("\n"),
+      )
+      assert.equal(beforeResult.answer.localTime, afterResult.answer.localTime, "both clock repeats show 01:30")
       assert.ok(typeof next.cursor === "string" && next.cursor.length > 0)
       assert.equal(next.more, true)
       const third = await rpc(host, "events_list", resumedSession, { source: "wisprflow", account: "work", cursor: next.cursor, limit: 1 })
@@ -139,7 +250,35 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       assert.equal(thirdPage.events[0]?.text, "Summary wording at the local day boundary.")
       assert.equal(thirdPage.events[0]?.url, "https://notes.wisprflow.ai/shared/boundary-local-day")
       assert.equal(thirdPage.events[0]?.labels?.includes("transcript"), false)
-      assert.deepEqual(viewerTime(String(thirdPage.events[0]?.occurred_at), "America/New_York"), { local: "2026-11-01 22:30", offset: "GMT-05:00" })
+      const localDayEvent = thirdPage.events[0]
+      assert.ok(localDayEvent !== undefined)
+      const localDayResult = format({ event: localDayEvent, viewerTimeZone: "America/New_York", transcript: transcriptFor("boundary-local-day") })
+      if (!localDayResult.ok) throw new Error(`${localDayResult.error.code}: ${localDayResult.error.what}`)
+      assert.deepEqual(
+        {
+          localDate: localDayResult.answer.localDate,
+          localTime: localDayResult.answer.localTime,
+          utcOffset: localDayResult.answer.utcOffset,
+          isDst: localDayResult.answer.isDst,
+        },
+        { localDate: "2026-11-01", localTime: "22:30", utcOffset: "UTC-05:00", isDst: false },
+      )
+      assert.equal(
+        localDayResult.answer.text,
+        [
+          "Meeting: Local day boundary (boundary-local-day)",
+          "Account: work",
+          "UTC: 2026-11-02T03:30:00.000Z",
+          "Viewer time zone: America/New_York",
+          "Local date: 2026-11-01",
+          "Local time: 22:30",
+          "UTC offset: UTC-05:00",
+          "DST: no (standard time, UTC offset UTC-05:00)",
+          "Share link: https://notes.wisprflow.ai/shared/boundary-local-day",
+          "Summary (not a transcript): Summary wording at the local day boundary.",
+          "Transcript (view_transcript): Exact transcript wording at the local day boundary.",
+        ].join("\n"),
+      )
       await host.close()
       host = undefined
 

@@ -42,7 +42,7 @@ three files:
 
 | File | What it is |
 |---|---|
-| the packed tarball of `@we-the-rebel-alliance/wisprflow-plugin` | the package at the tag's version, with its committed `dist/index.js`, skills and assets |
+| the packed tarball of `@we-the-rebel-alliance/wisprflow-plugin` | the package at the tag's version, with its committed `dist/index.js`, read-only `dist/answer.js` formatter entry, skills and assets |
 | `conformance.json` | the plugin-kit conformance report, on plugin-contract v0 |
 | `SHA256SUMS` | the SHA-256 digest of the tarball and the report |
 

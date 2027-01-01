@@ -16,7 +16,10 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 
 rmSync(dist, { recursive: true, force: true })
 await build({
-  entryPoints: [{ in: join(root, "src", "index.ts"), out: "index" }],
+  entryPoints: [
+    { in: join(root, "src", "index.ts"), out: "index" },
+    { in: join(root, "src", "answer.ts"), out: "answer" },
+  ],
   outdir: dist,
   bundle: true,
   format: "esm",
@@ -31,4 +34,4 @@ await build({
   },
 })
 
-console.log(`built ${pkg.name} ${pkg.version} into dist/index.js`)
+console.log(`built ${pkg.name} ${pkg.version} into dist/index.js and dist/answer.js`)

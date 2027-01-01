@@ -24,6 +24,7 @@
   },
   "exports": {
     "./server": "./dist/index.js",
+    "./answer": "./dist/answer.js",
     "./package.json": "./package.json",
     "./presentation.v1.json": "./presentation.v1.json",
     "./icon.svg": "./assets/icon.svg",

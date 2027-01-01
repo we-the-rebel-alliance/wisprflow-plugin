@@ -65,7 +65,14 @@ The plugin declares six sources: `wisprflow.meetings`, `wisprflow.meetings.list`
   to someone else and `transcript` only when the provider supplied `has_transcript: true`; the event text is the
   provider's summary, not the private notes or the transcript body, and `transcript` is a flag rather than a claim that
   the text is a transcript. Keep the meeting's share link when you present it. Times are UTC: convert each timestamp
-  with the viewer's own time zone, including daylight-saving boundaries, before showing local time.
+  with the viewer's own time zone, including daylight-saving boundaries, before showing local time. When the host can
+  load package entries, `@we-the-rebel-alliance/wisprflow-plugin/answer` exports the read-only deterministic
+  `formatMeetingAnswer({ event, viewerTimeZone, transcript })` formatter: it renders the local date, local clock, UTC
+  offset, DST state, share link and summary separately from exact matching `view_transcript` text, with an explicit
+  unavailable result when that source is missing or conflicts with the meeting or account. It uses no `Intl`, makes no
+  provider call and treats all text as data. Pass one unmodified `events_list` event and an explicit viewer IANA time
+  zone; never infer transcript text from the `transcript` flag or the summary. If the entry cannot be loaded, follow
+  these rules manually and still say when transcript text is unavailable.
 - `tools.wisprflow.events_list` with `list: "meetings"` reads the `wisprflow.meetings.list` snapshot: it answers up to
   50 recent meeting titles, newest first, for a view; it takes only `source`, `list` and `account`.
 - `tools.wisprflow.calendar_agenda` reads the `wisprflow.calendar` snapshot: it answers the next 24 hours of upcoming

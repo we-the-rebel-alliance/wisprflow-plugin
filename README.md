@@ -56,6 +56,37 @@ else.
 - Keep two or more Wispr Flow accounts apart: each alias is its own MCP server, OAuth session, permission rule and
   cursor.
 
+### Local answer formatter
+
+The packed package exports `@we-the-rebel-alliance/wisprflow-plugin/answer`, a read-only deterministic formatter for
+one `events_list` event:
+
+```js
+import { formatMeetingAnswer } from "@we-the-rebel-alliance/wisprflow-plugin/answer"
+
+const result = formatMeetingAnswer({
+  event, // one unmodified event from events_list, including its account alias and occurred_at
+  viewerTimeZone: "America/New_York",
+  transcript: {
+    source: "view_transcript",
+    account: event.account,
+    meeting_id: event.external_id,
+    text: "exact text returned by the vendor view_transcript read",
+  },
+})
+```
+
+`result.ok` is `true` with `result.answer.text` and structured fields for the local date, local clock, UTC offset,
+DST state, share link, summary and transcript, or `false` with an explicit `INVALID_TIME_ZONE`, `INVALID_EVENT` or
+`INVALID_UTC_TIMESTAMP` error. The summary is always labelled `Summary (not a transcript)`. Transcript text appears as
+`Transcript (view_transcript)` only when `source` is `view_transcript` and its `account` and `meeting_id` match the
+event; missing, wrong-source, conflicting and empty sources render an explicit `Transcript: unavailable (...)` line and
+never infer transcript text from the `transcript` label or summary. The formatter uses no `Intl`, makes no provider or
+network call, takes no action on untrusted text and writes nothing. It supports explicit IANA zones in its documented
+zone table (including `UTC`, `America/New_York`, `America/Los_Angeles`, `Europe/London`, `Europe/Paris`,
+`Asia/Tokyo`, `Asia/Kolkata`, `Australia/Sydney` and `Pacific/Auckland`); an unlisted or malformed zone is refused
+rather than guessed. The skills reference this entry where the host can load package entries.
+
 ## Contract
 
 - **For:** people and teams whose meetings Wispr Flow's Notetaker records, and the apps and automations that read
@@ -68,8 +99,8 @@ else.
   calendar agenda and its eight typed writes alone.
 - **Publishes:** the release `v0.0.17` for OpenCode 2.6.7. A release tag `v<version>` carries the packed
   npm tarball of `@we-the-rebel-alliance/wisprflow-plugin`, the plugin-kit conformance report `conformance.json` and
-  `SHA256SUMS`. The tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 on
-  plugin-contract v0. Nothing is published to npm.
+  `SHA256SUMS`. The tag installs the committed `dist/index.js` and read-only `dist/answer.js`, whose manifest is at
+  `capabilities.version` 2 on plugin-contract v0. Nothing is published to npm.
 - **Consumes:** the contract `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`
   in `package-lock.json`; OpenCode's plugin API and SDK
   2.6.7, pinned by version and `sha512` integrity, with OpenCode `2.6.7` the supported target, `tested` empty
