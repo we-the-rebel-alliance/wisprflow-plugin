@@ -104,9 +104,10 @@ Every method, source, action and bus event the manifest declares.
   viewer's time zone, including daylight-saving boundaries. The package also publishes the read-only
   `@we-the-rebel-alliance/wisprflow-plugin/answer` entry in the development tree for the next release (not in the
   published `v0.0.17` tarball), whose deterministic `formatMeetingAnswer` renders one event with an explicit IANA
-  viewer zone through the local Node runtime's `Intl`/ICU tzdb, an accurate offset, share link, safe quoted text,
-  summary and exact matching `view_transcript` text, with explicit unavailable/unsafe refusals and no network or
-  writes; a runtime without `Intl` returns `TIME_ZONE_UNAVAILABLE`. A
+  viewer zone through the local Node runtime's `Intl`/ICU tzdb (refusing fixed numeric offsets), an accurate offset,
+  genuine ordered summary sections with their separators, only a genuine Wispr share link or its unavailable line,
+  safe quoted text, summary and exact matching `view_transcript` text, with explicit unavailable/unsafe refusals
+  across directional controls and no network or writes; a runtime without `Intl` returns `TIME_ZONE_UNAVAILABLE`. A
   cursor is bound to the plugin, the source and the account; another
   account's cursor is `CURSOR_INVALID`, and another sign-in's is `ACCOUNT_MISMATCH`. With `list: "meetings"` the same
   method answers the `wisprflow.meetings.list` snapshot: up to 50 meeting titles from the window the free plan shows,

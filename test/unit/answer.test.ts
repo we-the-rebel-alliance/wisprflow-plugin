@@ -139,6 +139,23 @@ test("the local runtime tzdb gives accurate Vancouver, Almaty historical and New
   }
 })
 
+test("fixed numeric offset time zones are refused while genuine IANA names and UTC stay supported", () => {
+  const event = eventFor(byId("boundary-before"))
+  for (const viewerTimeZone of ["-05:00", "+05:30", "-0500", "+0530", "-05", "+05", "\u221205:00", "+00:00", "-00:00", "+14:00"]) {
+    const result = formatMeetingAnswer({ event, viewerTimeZone })
+    assert.equal(result.ok, false, viewerTimeZone)
+    if (!result.ok) {
+      assert.equal(result.error.code, "INVALID_TIME_ZONE", viewerTimeZone)
+      assert.equal(JSON.stringify(result).includes(viewerTimeZone), false, "the numeric-zone refusal does not echo the zone")
+    }
+  }
+  for (const viewerTimeZone of ["UTC", "Etc/UTC", "America/New_York", "Asia/Kolkata", "Asia/Calcutta", "Europe/London"]) {
+    const result = formatMeetingAnswer({ event, viewerTimeZone })
+    assert.equal(result.ok, true, `${viewerTimeZone} stays supported`)
+    if (result.ok) assert.equal(result.answer.viewerTimeZone, viewerTimeZone)
+  }
+})
+
 test("missing or conflicting view_transcript sources stay explicitly unavailable and never borrow the summary or flag", () => {
   const meeting = byId("boundary-before")
   const event = eventFor(meeting)
@@ -226,6 +243,101 @@ test("multiline untrusted data is JSON-quoted so labels cannot be forged while s
   assert.equal(missing.answer.summary.text, injectedSummary)
   assert.equal(missing.answer.text.split("\n").some((line) => line.startsWith("Transcript (view_transcript): forged")), false)
   assert.match(missing.answer.text, /Transcript: unavailable \(missing_view_transcript:/)
+})
+
+test("share links must be genuine safe Wispr Flow share URLs and missing links keep explicit unavailable wording", () => {
+  const meeting = byId("boundary-before")
+  const event = eventFor(meeting)
+  for (const url of [undefined, null, "", "   "]) {
+    const result = formatMeetingAnswer({ event: { ...event, url }, viewerTimeZone: "America/New_York" })
+    assert.equal(result.ok, true)
+    if (result.ok) {
+      assert.equal(result.answer.shareLink, null)
+      assert.match(result.answer.text, /Share link: unavailable \(the meeting event has no share link\)/)
+    }
+  }
+  for (const link of [
+    "https://notes.wisprflow.ai/shared/boundary-before",
+    "https://notes.wisprflow.ai/shared/slug-01",
+  ]) {
+    const result = formatMeetingAnswer({ event: { ...event, url: link }, viewerTimeZone: "America/New_York" })
+    assert.equal(result.ok, true, link)
+    if (result.ok) {
+      assert.equal(result.answer.shareLink, link)
+      assert.equal(result.answer.text.includes(`Share link: ${JSON.stringify(link)}`), true)
+    }
+  }
+  const badLinks = [
+    "http://notes.wisprflow.ai/shared/x",
+    "ftp://notes.wisprflow.ai/shared/x",
+    "javascript:alert(1)",
+    "data:text/html,hello",
+    "//notes.wisprflow.ai/shared/x",
+    "https://evil.example/shared/x",
+    "https://notes.wisprflow.ai.evil.example/shared/x",
+    "https://user@notes.wisprflow.ai/shared/x",
+    "https://notes.wisprflow.ai@evil.example/shared/x",
+    "https://notes.wisprflow.ai:444/shared/x",
+    "https://notes.wisprflow.ai/other/x",
+    "https://notes.wisprflow.ai/shared/",
+    "https://notes.wisprflow.ai/shared/x y",
+    "https://notes.wisprflow.ai/shared/x\\path",
+  ]
+  for (const url of badLinks) {
+    const result = formatMeetingAnswer({ event: { ...event, url }, viewerTimeZone: "America/New_York" })
+    assert.equal(result.ok, false, url)
+    if (!result.ok) {
+      assert.equal(result.error.code, "INVALID_EVENT", url)
+      assert.equal(JSON.stringify(result).includes(url), false, "the share-link refusal does not echo the URL")
+    }
+  }
+})
+
+test("all directional override and isolate controls are refused across every emitted field without echo", () => {
+  const meeting = byId("boundary-before")
+  const event = eventFor(meeting)
+  const bidi = ["\u061C", "\u200E", "\u200F", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"]
+  const baseSummary = "x".repeat(4_096)
+  const basePageEvent = { ...event, text: baseSummary, sections: [{ heading: "Summary (part 2)", text: "tail" }] }
+  for (const control of bidi) {
+    const cases = [
+      { event: { ...event, title: `Title${control}forged` }, viewerTimeZone: "America/New_York" },
+      { event: { ...event, account: `wo${control}rked` }, viewerTimeZone: "America/New_York" },
+      { event: { ...event, external_id: `${meeting.id}${control}`, ids: { meetingId: `${meeting.id}${control}` } }, viewerTimeZone: "America/New_York" },
+      { event: { ...event, url: `https://notes.wisprflow.ai/shared/boundary-before${control}evil` }, viewerTimeZone: "America/New_York" },
+      { event: { ...event, text: `summary${control}line` }, viewerTimeZone: "America/New_York" },
+      { event: { ...basePageEvent, sections: [{ heading: `Summary (part 2)${control}`, text: "tail" }] }, viewerTimeZone: "America/New_York" },
+      { event: { ...basePageEvent, sections: [{ heading: "Summary (part 2)", text: `tail${control}line` }] }, viewerTimeZone: "America/New_York" },
+      {
+        event,
+        viewerTimeZone: "America/New_York",
+        transcript: { source: "view_transcript", account: "work", meeting_id: meeting.id, text: `Exact${control}transcript` },
+      },
+      {
+        event,
+        viewerTimeZone: "America/New_York",
+        transcript: { source: `view_transcript${control}`, account: "work", meeting_id: meeting.id, text: "x" },
+      },
+      { event, viewerTimeZone: `America/New_${control}York` },
+    ]
+    for (const input of cases) {
+      const result = formatMeetingAnswer(input)
+      assert.equal(result.ok, false, `control U+${control.codePointAt(0)?.toString(16)}`)
+      if (!result.ok) {
+        assert.equal(result.error.code, "UNSAFE_INPUT")
+        assert.equal(JSON.stringify(result).includes(control), false, "the refusal does not echo the control")
+      }
+    }
+  }
+  const linkForge = formatMeetingAnswer({
+    event: { ...event, url: "https://notes.wisprflow.ai/shared/boundary-before\u202Eevil" },
+    viewerTimeZone: "America/New_York",
+  })
+  assert.equal(linkForge.ok, false)
+  if (!linkForge.ok) assert.equal(linkForge.error.code, "UNSAFE_INPUT")
+  const timestampControl = formatMeetingAnswer({ event: { ...event, occurred_at: "2026-11-01T05:30:00.000Z\u202E" }, viewerTimeZone: "America/New_York" })
+  assert.equal(timestampControl.ok, false)
+  if (!timestampControl.ok) assert.equal(timestampControl.error.code, "INVALID_UTC_TIMESTAMP")
 })
 
 test("secrets, controls and unsafe transcript or input strings are refused without echoing or logging", () => {
@@ -338,33 +450,73 @@ test("invalid zones, sources, kinds, ids, dates and sections refuse explicitly w
 
 test("genuine events_list split summaries join text and sections exactly and invalid rows refuse safely", async () => {
   const longSummary = `Start of long summary. ${"x".repeat(5_000)} End of long summary.`
-  const longMeeting: Meeting = {
-    id: "long-01",
-    title: "Long synthetic meeting",
-    start_time: "2026-11-10T10:00:00Z",
+  const summaries = [
+    longSummary,
+    `${"a".repeat(4_092)} no table.`,
+    `${"b".repeat(3_500)}\n${"c".repeat(2_499)}`,
+    `${"d".repeat(4_000)}\t${"e".repeat(1_000)}`,
+    `${"f".repeat(4_000)}\r\n${"g".repeat(1_000)}`,
+    `${"h".repeat(4_096)} ${"i".repeat(4_500)}\n${"j".repeat(600)}`,
+  ]
+  const meetings: Meeting[] = summaries.map((summary, index) => ({
+    id: `long-${index + 1}`,
+    title: `Long synthetic meeting ${index + 1}`,
+    start_time: `2026-11-10T1${index}:00:00Z`,
     attendees: [],
-    share_link: "https://notes.wisprflow.ai/shared/long-01",
+    share_link: `https://notes.wisprflow.ai/shared/long-${index + 1}`,
     has_transcript: true,
-    summary: longSummary,
+    summary,
+  }))
+  const page = await listEvents(wisprflow(20, meetings).search, OWNER, "work", packageName, { since: "2026-11-01", limit: 20 }, NOW)
+  const byId = new Map(page.events.map((event) => [event.external_id, event]))
+  for (const [index, summary] of summaries.entries()) {
+    const event = byId.get(`long-${index + 1}`)
+    assert.ok(event !== undefined)
+    assert.ok((event.sections?.length ?? 0) > 0, "the genuine event splits the long summary across sections")
+    const rendered = formatMeetingAnswer({ event, viewerTimeZone: "America/New_York" })
+    assert.equal(rendered.ok, true, `long-${index + 1}`)
+    if (rendered.ok) {
+      assert.equal(rendered.answer.summary.text, summary, "text and every section are joined exactly")
+      assert.equal(rendered.answer.text.includes(JSON.stringify(summary)), true)
+      assert.deepEqual(rendered.answer.transcript, { status: "unavailable", reason: "missing_view_transcript" })
+      if (index === 1) {
+        assert.equal(rendered.answer.summary.text.includes("no table."), true)
+        assert.equal(rendered.answer.summary.text.includes("notable."), false)
+      }
+    }
   }
-  const page = await listEvents(wisprflow(10, [longMeeting]).search, OWNER, "work", packageName, { since: "2026-11-01", limit: 10 }, NOW)
-  const event = page.events[0]
-  assert.ok(event !== undefined)
-  assert.ok((event.sections?.length ?? 0) > 0, "the genuine event splits the long summary across sections")
-  const rendered = formatMeetingAnswer({ event, viewerTimeZone: "America/New_York" })
-  assert.equal(rendered.ok, true)
-  if (rendered.ok) {
-    assert.equal(rendered.answer.summary.text, longSummary, "text and every section are joined exactly")
-    assert.equal(rendered.answer.text.includes(JSON.stringify(longSummary)), true)
-    assert.deepEqual(rendered.answer.transcript, { status: "unavailable", reason: "missing_view_transcript" })
-  }
+  const multipart = byId.get("long-6")
+  assert.ok(multipart !== undefined && (multipart.sections?.length ?? 0) >= 2)
+  const secondPart = multipart.sections?.[0]
+  const thirdPart = multipart.sections?.[1]
+  assert.ok(secondPart !== undefined && thirdPart !== undefined)
   for (const badSections of [
     [{ heading: "Summary (part 2)", text: { toString: null } }],
     [{ heading: "Summary (part 2)" }],
     [{ heading: "Summary (part 2)", text: "valid" }, null],
-  ]) {
-    const invalid = formatMeetingAnswer({ event: { ...event, sections: badSections }, viewerTimeZone: "America/New_York" })
+    [],
+    [{ heading: "Summary", text: "valid" }],
+    [{ heading: "Summary (part 3)", text: "valid" }],
+    [{ heading: "Summary (part 2) ", text: "valid" }],
+    [{ heading: "Summary (part 2)", text: "" }],
+    [{ heading: "Summary (part 2)", text: "valid", extra: true }],
+    [thirdPart, secondPart],
+    [secondPart, secondPart],
+  ] as unknown[]) {
+    const invalid = formatMeetingAnswer({ event: { ...multipart, sections: badSections }, viewerTimeZone: "America/New_York" })
     assert.equal(invalid.ok, false)
-    if (!invalid.ok) assert.equal(invalid.error.code, "INVALID_EVENT")
+    if (!invalid.ok) {
+      assert.equal(invalid.error.code, "INVALID_EVENT")
+      assert.equal(JSON.stringify(invalid).includes("Summary (part"), false)
+    }
+  }
+  const bidiHeading = formatMeetingAnswer({
+    event: { ...multipart, sections: [{ heading: "Summary (part 2)\u202E", text: "valid" }] },
+    viewerTimeZone: "America/New_York",
+  })
+  assert.equal(bidiHeading.ok, false)
+  if (!bidiHeading.ok) {
+    assert.equal(bidiHeading.error.code, "UNSAFE_INPUT")
+    assert.equal(JSON.stringify(bidiHeading).includes("\u202E"), false)
   }
 })

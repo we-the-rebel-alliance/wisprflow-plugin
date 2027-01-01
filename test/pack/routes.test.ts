@@ -24,6 +24,7 @@ interface RenderedAnswer {
   readonly localDate: string
   readonly localTime: string
   readonly utcOffset: string
+  readonly shareLink?: string | null
   readonly summary: { readonly kind: "summary"; readonly text: string }
   readonly transcript: { readonly status: "available"; readonly text: string } | { readonly status: "unavailable"; readonly reason: string }
 }
@@ -336,22 +337,27 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       await host.close()
       host = undefined
 
-      // A genuine events_list long summary split across text and sections[], rendered by the installed formatter.
+      // Genuine events_list long summaries split across text and sections[], rendered by the installed formatter.
       const longRoot = join(hostBase, "long-event")
-      const longSummary = `Start of packed long summary. ${"y".repeat(5_000)} End of packed long summary.`
+      const longSummaries = [
+        `Start of packed long summary. ${"y".repeat(5_000)} End of packed long summary.`,
+        `${"a".repeat(4_092)} no table.`,
+        `${"b".repeat(3_500)}\n${"c".repeat(2_499)}`,
+        `${"d".repeat(4_000)}\t${"e".repeat(1_000)}`,
+        `${"f".repeat(4_000)}\r\n${"g".repeat(1_000)}`,
+        `${"h".repeat(4_096)} ${"i".repeat(4_500)}\n${"j".repeat(600)}`,
+      ]
       const longFake = fakeHost({
         meetings: {
-          work: [
-            {
-              id: "boundary-long",
-              title: "Long summary",
-              start_time: "2026-11-10T10:00:00.000Z",
-              attendees: [],
-              share_link: "https://notes.wisprflow.ai/shared/boundary-long",
-              has_transcript: false,
-              summary: longSummary,
-            },
-          ],
+          work: longSummaries.map((summary, index) => ({
+            id: `boundary-long-${index + 1}`,
+            title: `Long summary ${index + 1}`,
+            start_time: `2026-11-10T1${index}:00:00.000Z`,
+            attendees: [],
+            share_link: `https://notes.wisprflow.ai/shared/boundary-long-${index + 1}`,
+            has_transcript: false,
+            summary,
+          })),
           personal: [],
         },
       })
@@ -359,24 +365,126 @@ test("the packed tarball serves meeting attribution, cursor continuation, a decl
       const longSession = await allow(host)
       const longPage = await rpc(host, "events_list", longSession, { source: "wisprflow", account: "work", since: SINCE, limit: 10 })
       const longEvents = (longPage.output as { readonly events: readonly Record<string, unknown>[] }).events
-      const longEvent = longEvents[0]
-      assert.ok(longEvent !== undefined)
-      assert.ok(Array.isArray(longEvent["sections"]) && longEvent["sections"].length > 0, "packed genuine event splits the long summary")
-      const longRendered = format({ event: longEvent, viewerTimeZone: "America/New_York" })
-      assert.equal(longRendered.ok, true)
-      if (longRendered.ok) {
-        assert.equal(longRendered.answer.summary.text, longSummary, "packed text and sections join exactly")
-        assert.equal(longRendered.answer.text.includes(JSON.stringify(longSummary)), true)
-        assert.deepEqual(longRendered.answer.transcript, { status: "unavailable", reason: "missing_view_transcript" })
+      const longById = new Map(longEvents.map((event) => [String(event["external_id"]), event]))
+      for (const [index, summary] of longSummaries.entries()) {
+        const longEvent = longById.get(`boundary-long-${index + 1}`)
+        assert.ok(longEvent !== undefined)
+        assert.ok(Array.isArray(longEvent["sections"]) && longEvent["sections"].length > 0, "packed genuine event splits the long summary")
+        const rows = longEvent["sections"] as readonly { readonly heading: string; readonly text: string }[]
+        assert.deepEqual(
+          rows.map((row) => row.heading),
+          Array.from({ length: rows.length }, (_, part) => `Summary (part ${part + 2})`),
+          "packed sections are ordered Summary (part N) rows",
+        )
+        const longRendered = format({ event: longEvent, viewerTimeZone: "America/New_York" })
+        assert.equal(longRendered.ok, true, `boundary-long-${index + 1}`)
+        if (longRendered.ok) {
+          assert.equal(longRendered.answer.summary.text, summary, "packed text and sections join exactly")
+          assert.equal(longRendered.answer.text.includes(JSON.stringify(summary)), true)
+          assert.deepEqual(longRendered.answer.transcript, { status: "unavailable", reason: "missing_view_transcript" })
+          if (index === 1) {
+            assert.equal(longRendered.answer.summary.text.includes("no table."), true)
+            assert.equal(longRendered.answer.summary.text.includes("notable."), false)
+          }
+        }
       }
-      const invalidLongRow = format({
-        event: { ...longEvent, sections: [{ heading: "Summary (part 2)", text: { toString: null } }] },
-        viewerTimeZone: "America/New_York",
-      })
-      assert.equal(invalidLongRow.ok, false)
-      if (!invalidLongRow.ok) assert.equal(invalidLongRow.error.code, "INVALID_EVENT")
+      const longEvent = longById.get("boundary-long-1")
+      assert.ok(longEvent !== undefined)
+      const multipartLong = longById.get("boundary-long-6")
+      assert.ok(multipartLong !== undefined)
+      const multipartRows = multipartLong["sections"] as readonly { readonly heading: string; readonly text: string }[]
+      assert.ok(multipartRows.length >= 2, "the packed multipart summary has at least two sections")
+      const firstPart = multipartRows[0]
+      const secondPart = multipartRows[1]
+      assert.ok(firstPart !== undefined && secondPart !== undefined)
+      for (const badSections of [
+        [{ heading: "Summary (part 2)", text: { toString: null } }],
+        [{ heading: "Summary", text: "valid" }],
+        [{ heading: "Summary (part 3)", text: "valid" }],
+        [secondPart, firstPart],
+        [firstPart, firstPart],
+        [{ heading: "Summary (part 2)", text: "valid", extra: true }],
+        [],
+      ] as unknown[]) {
+        const invalidLongRow = format({ event: { ...multipartLong, sections: badSections }, viewerTimeZone: "America/New_York" })
+        assert.equal(invalidLongRow.ok, false)
+        if (!invalidLongRow.ok) assert.equal(invalidLongRow.error.code, "INVALID_EVENT")
+      }
       await host.close()
       host = undefined
+
+      // Packed share-link refusals, directional control refusals, and fixed numeric time-zone refusals.
+      for (const url of [undefined, null, "", "   "]) {
+        const noLink = format({ event: { ...firstEvent, url }, viewerTimeZone: "America/New_York" })
+        assert.equal(noLink.ok, true)
+        if (noLink.ok) {
+          assert.equal(noLink.answer.shareLink, null)
+          assert.match(noLink.answer.text, /Share link: unavailable \(the meeting event has no share link\)/)
+        }
+      }
+      for (const url of [
+        "http://notes.wisprflow.ai/shared/boundary-before",
+        "javascript:alert(1)",
+        "https://evil.example/shared/boundary-before",
+        "https://user@notes.wisprflow.ai/shared/boundary-before",
+        "https://notes.wisprflow.ai:444/shared/boundary-before",
+        "https://notes.wisprflow.ai/other/boundary-before",
+        "https://notes.wisprflow.ai/shared/",
+      ]) {
+        const badLink = format({ event: { ...firstEvent, url }, viewerTimeZone: "America/New_York" })
+        assert.equal(badLink.ok, false, url)
+        if (!badLink.ok) {
+          assert.equal(badLink.error.code, "INVALID_EVENT")
+          assert.equal(JSON.stringify(badLink).includes(url), false, "the refusal does not echo the URL")
+        }
+      }
+      const bidiControls = ["\u061C", "\u200E", "\u200F", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"]
+      for (const control of bidiControls) {
+        const unsafeLink = format({
+          event: { ...firstEvent, url: `https://notes.wisprflow.ai/shared/boundary-before${control}evil` },
+          viewerTimeZone: "America/New_York",
+        })
+        assert.equal(unsafeLink.ok, false)
+        if (!unsafeLink.ok) {
+          assert.equal(unsafeLink.error.code, "UNSAFE_INPUT")
+          assert.equal(JSON.stringify(unsafeLink).includes(control), false)
+        }
+      }
+      const control = "\u202E"
+      for (const input of [
+        { event: { ...firstEvent, title: `Title${control}forged` }, viewerTimeZone: "America/New_York" },
+        { event: { ...firstEvent, account: `wo${control}rked` }, viewerTimeZone: "America/New_York" },
+        { event: { ...firstEvent, external_id: `boundary-before${control}`, ids: { meetingId: `boundary-before${control}` } }, viewerTimeZone: "America/New_York" },
+        { event: { ...firstEvent, url: `https://notes.wisprflow.ai/shared/boundary-before${control}evil` }, viewerTimeZone: "America/New_York" },
+        { event: { ...firstEvent, text: `summary${control}line` }, viewerTimeZone: "America/New_York" },
+        { event: { ...multipartLong, sections: [{ heading: `Summary (part 2)${control}`, text: "tail" }] }, viewerTimeZone: "America/New_York" },
+        { event: { ...multipartLong, sections: [{ heading: "Summary (part 2)", text: `tail${control}line` }] }, viewerTimeZone: "America/New_York" },
+        { event: firstEvent, viewerTimeZone: "America/New_York", transcript: transcriptFor("boundary-before", { text: `Exact${control}transcript` }) },
+        { event: firstEvent, viewerTimeZone: `America/New_${control}York` },
+      ]) {
+        const unsafeField = format(input)
+        assert.equal(unsafeField.ok, false)
+        if (!unsafeField.ok) {
+          assert.equal(unsafeField.error.code, "UNSAFE_INPUT")
+          assert.equal(JSON.stringify(unsafeField).includes(control), false)
+        }
+      }
+      for (const viewerTimeZone of ["-05:00", "+05:30", "-0500", "+0530", "-05", "+05", "\u221205:00", "+00:00", "+14:00"]) {
+        const numericZone = format({ event: firstEvent, viewerTimeZone })
+        assert.equal(numericZone.ok, false, viewerTimeZone)
+        if (!numericZone.ok) {
+          assert.equal(numericZone.error.code, "INVALID_TIME_ZONE")
+          assert.equal(JSON.stringify(numericZone).includes(viewerTimeZone), false)
+        }
+      }
+      const utcZone = format({ event: firstEvent, viewerTimeZone: "UTC", transcript: transcriptFor("boundary-before") })
+      assert.equal(utcZone.ok, true)
+      if (utcZone.ok) {
+        assert.deepEqual(
+          { localDate: utcZone.answer.localDate, localTime: utcZone.answer.localTime, utcOffset: utcZone.answer.utcOffset },
+          { localDate: "2026-11-01", localTime: "05:30", utcOffset: "UTC+00:00" },
+        )
+      }
 
       // A declined edit through the packed tarball writes nothing and emits no changed event.
       const declineRoot = join(hostBase, "decline")

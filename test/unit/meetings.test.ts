@@ -532,7 +532,8 @@ test("a long summary is preserved across text and sections, while a short summar
   assert.ok(boundaryEvent !== undefined)
   assert.equal(boundaryEvent.text.length, 3_500)
   assert.deepEqual(boundaryEvent.sections?.map((section) => section.heading), ["Summary (part 2)"])
-  assert.equal(`${boundaryEvent.text}\n${boundaryEvent.sections?.[0]?.text ?? ""}`, boundarySummary)
+  assert.equal(boundaryEvent.sections?.[0]?.text.startsWith("\n"), true, "the newline separator moves to the next section")
+  assert.equal(boundaryEvent.text + (boundaryEvent.sections?.map((section) => section.text).join("") ?? ""), boundarySummary)
 
   const hugeEvent = byId.get("m-huge")
   assert.ok(hugeEvent !== undefined)
@@ -544,6 +545,46 @@ test("a long summary is preserved across text and sections, while a short summar
 
   assert.equal(byId.has("m-secret"), false)
   assert.deepEqual(page.refused?.map((entry) => entry.external_id), ["m-secret"])
+})
+
+test("summary splits preserve separators across spaces, newlines, tabs, CRLF and multiple sections", async () => {
+  const summaries = [
+    `${"a".repeat(4_092)} no table.`,
+    `${"b".repeat(3_500)}\n${"c".repeat(2_499)}`,
+    `${"d".repeat(4_000)}\t${"e".repeat(1_000)}`,
+    `${"f".repeat(4_000)}\r\n${"g".repeat(1_000)}`,
+    `${"h".repeat(4_000)}  \n\t${"i".repeat(1_000)}`,
+    `  ${"j".repeat(4_100)} ${"k".repeat(4_500)}\n${"l".repeat(800)}  `,
+  ]
+  const meetings: Meeting[] = summaries.map((summary, index) => ({
+    id: `m-sep-${index}`,
+    title: `Separator ${index}`,
+    start_time: `2026-11-12T1${index}:00:00Z`,
+    summary,
+  }))
+  const page = await list(wisprflow(20, meetings))({ since: "2026-11-12", limit: 20 })
+  assert.equal(resultProblems(page, 20, MAX_BYTES).length, 0)
+  const byId = new Map(page.events.map((event) => [event.external_id, event]))
+  for (const [index, rawSummary] of summaries.entries()) {
+    const event = byId.get(`m-sep-${index}`)
+    assert.ok(event !== undefined, `m-sep-${index}`)
+    const expected = rawSummary.trim()
+    const joined = event.text + (event.sections?.map((section) => section.text).join("") ?? "")
+    assert.equal(joined, expected, `separator summary ${index} joins exactly`)
+    assert.equal(event.text, event.text.trim(), "the first chunk has no leading or trailing whitespace for makeEvent to trim")
+    assert.ok(event.text.length > 0 && event.text.length <= EVENT_LIMITS.text)
+    assert.deepEqual(
+      event.sections?.map((section) => section.heading),
+      Array.from({ length: event.sections?.length ?? 0 }, (_, part) => `Summary (part ${part + 2})`),
+      "section labels are ordered Summary (part N) rows",
+    )
+  }
+  assert.equal(byId.get("m-sep-0")?.text, `${"a".repeat(4_092)} no`)
+  assert.equal(byId.get("m-sep-0")?.sections?.[0]?.text, " table.")
+  assert.equal(byId.get("m-sep-1")?.sections?.[0]?.text.startsWith("\n"), true)
+  assert.equal(byId.get("m-sep-2")?.sections?.[0]?.text.startsWith("\t"), true)
+  assert.equal(byId.get("m-sep-3")?.sections?.[0]?.text.startsWith("\r\n"), true)
+  assert.equal(byId.get("m-sep-4")?.sections?.[0]?.text.startsWith("  \n\t"), true)
 })
 
 test("overflow summaries strip NUL bytes before splitting and screening, keep pairs intact, and preserve refusal order", async () => {

@@ -69,12 +69,14 @@ The plugin declares six sources: `wisprflow.meetings`, `wisprflow.meetings.list`
   imports are available and the next-release entry is present (the published `v0.0.17` tarball does not include it
   yet), `@we-the-rebel-alliance/wisprflow-plugin/answer` exports the read-only deterministic
   `formatMeetingAnswer({ event, viewerTimeZone, transcript })` formatter. It uses the local Node runtime's `Intl`/ICU
-  tzdb for an accurate local date, local clock and UTC offset (never invented DST labels), joins split summary
-  sections, keeps the share link and labels summary separately from exact matching `view_transcript` text, with
-  explicit unavailable and unsafe-input refusals. It makes no provider call, screens secrets/controls, quotes untrusted
-  text safely in rendered lines and treats all text as data. A runtime without `Intl` returns `TIME_ZONE_UNAVAILABLE`;
-  Code Mode cannot import the package entry as is. Pass one unmodified `events_list` event and an explicit viewer IANA
-  time zone; never infer transcript text from the `transcript` flag or the summary. If the entry cannot be loaded,
+  tzdb for an accurate local date, local clock and UTC offset (never invented DST labels; fixed numeric offsets like
+  `-05:00` are refused, keeping IANA names and `UTC`), joins genuine ordered split summary sections without losing
+  separators, keeps only a genuine Wispr share link or the explicit unavailable line, and labels summary separately
+  from exact matching `view_transcript` text, with explicit unavailable and unsafe-input refusals. It makes no
+  provider call, screens secrets and directional/other controls, quotes untrusted text safely in rendered lines and
+  treats all text as data. A runtime without `Intl` returns `TIME_ZONE_UNAVAILABLE`; Code Mode cannot import the
+  package entry as is. Pass one unmodified `events_list` event and an explicit viewer IANA time zone; never infer
+  transcript text from the `transcript` flag or the summary. If the entry cannot be loaded,
   follow these rules manually and still say when transcript text is unavailable.
 - `tools.wisprflow.events_list` with `list: "meetings"` reads the `wisprflow.meetings.list` snapshot: it answers up to
   50 recent meeting titles, newest first, for a view; it takes only `source`, `list` and `account`.

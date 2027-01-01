@@ -84,18 +84,22 @@ embed static zone rules or invent DST labels, and renders an actual `events_list
 accurate UTC offset, safe quoted share link, summary and exact matching `view_transcript` text. A runtime without
 `Intl` returns `TIME_ZONE_UNAVAILABLE`; Code Mode cannot import the package entry as is. `test/unit/answer.test.ts`
 proves the local runtime tzdb coverage (including `America/Vancouver`, historical `Asia/Almaty` and New York), both
-repeated DST clock times, the local-day boundary, no-Intl unavailability, genuine long summaries split across
-`text`/`sections[]` joined exactly, malformed section rows, JSON-quoted multiline data so labels cannot be forged,
-secret/control screening with no echo or logging, and malformed source, kind, ids, dates and time zones without
-throwing. `test/host/notes.test.ts` drives those routes, the declined notes edit, the applied-then-lost append and the
+repeated DST clock times, the local-day boundary, no-Intl unavailability, fixed numeric offset zone refusals with
+genuine IANA names and `UTC` preserved, genuine long summaries split across `text`/`sections[]` joined exactly at
+spaces, newlines, tabs, CRLF and multi-section boundaries, malformed or out-of-order `Summary (part N)` section rows,
+genuine Wispr share URLs versus arbitrary protocol/authority/userinfo refusals and unavailable wording,
+directional override/isolate controls refused across every emitted field, JSON-quoted multiline data so labels cannot
+be forged, secret/control screening with no echo or logging, and malformed source, kind, ids, dates and time zones
+without throwing. `test/host/notes.test.ts` drives those routes, the declined notes edit, the applied-then-lost append and the
 registered shipped skill guidance through the built bundle in the embedded OpenCode 2.6.7 host using the plugin's
 default one argument setup, default contract registration and default durable journal under temporary `XDG_DATA_HOME`.
 `test/pack/routes.test.ts` does the same through the development-tree tarball packed from this checkout (the published
 `v0.0.17` tarball does not include `./answer`) installed and loaded in that host, resolves and imports
 `@we-the-rebel-alliance/wisprflow-plugin/answer` from the installed package, renders the actual packed host
 outputs for both clock repeats and the local-day boundary with the local runtime oracle, includes no-Intl, missing,
-conflicting, secret/control, multiline-injection, genuine long-summary and invalid-zone controls, and proves the packed
-skills carry the same guidance. Those suites run against OpenCode 2.6.7 and the package build on this branch, using
+conflicting, secret/control, directional-control, arbitrary-share-link, numeric-offset, multiline-injection, genuine
+separator-preserving long-summary, malformed-section and invalid-zone controls, and proves the packed skills carry the
+same guidance. Those suites run against OpenCode 2.6.7 and the package build on this branch, using
 only synthetic text and sanitised counts, and map the v0.0.16 recording's 19 unproven assertions below.
 `test/unit/folders.test.ts` proves missing booleans, owner, stable recipient ids, complete canonical shared
 audience, rule scope or `starts_from` are refused rather than defaulted or truncated, including long labels, duplicate
@@ -132,8 +136,9 @@ Machine checks verify the emitted UTC instant, meeting link, summary text and `t
 `Intl`/ICU tzdb (verified here with Node 24.22.3 and tzdb `2026e`; no-`Intl` returns `TIME_ZONE_UNAVAILABLE`), the
 genuine split long summary joined across `text` and `sections[]`, and missing, conflicting-source, unsafe/control and
 invalid-zone controls. The rendered answer contains the local date, local clock and accurate UTC offset above, JSON
-quotes untrusted values so labels cannot be forged, keeps the share link, labels the summary as a summary, and includes
-exact `view_transcript` text only for the matching meeting and account. The synthetic direct transcript-only quote for
+quotes untrusted values so labels cannot be forged, keeps only genuine `https://notes.wisprflow.ai/shared/...` share
+links (or the explicit unavailable line), refuses directional override/isolate controls and fixed numeric offsets,
+labels the summary as a summary, and includes exact `view_transcript` text only for the matching meeting and account. The synthetic direct transcript-only quote for
 `boundary-before` is `Exact transcript wording before the clock change.` and must not be replaced by its summary
 `Summary wording before the clock change.` The remaining human check is to confirm that the assistant uses the shipped
 guidance and formatter in its final brevity and wording, and that a live vendor `get_meeting` call with

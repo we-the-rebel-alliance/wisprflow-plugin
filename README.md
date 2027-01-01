@@ -84,21 +84,26 @@ full ICU time-zone data: it uses `Intl.DateTimeFormat` and the runtime's bundled
 does not embed static zone rules, and does not invent DST labels; the UTC offset is the runtime's accurate offset,
 including daylight saving where that zone observes it. It was verified here with Node 24.22.3 and ICU tzdb `2026e`
 (for example `America/Vancouver` `2026-12-25T07:30:00.000Z` is 00:30 `UTC-07:00`, and historical `Asia/Almaty` uses
-its then-current offset). Another runtime without `Intl` or its tzdb returns explicit `TIME_ZONE_UNAVAILABLE`, never a
-guessed time. Code Mode cannot import this package entry as is; use the entry only where Node package imports are
-available, and otherwise apply the shipped guidance manually.
+its then-current offset). Fixed numeric offset zones such as `-05:00`, `+05:30` or `-0500` are refused even where
+Node's `Intl` accepts them; only genuine IANA names and `UTC` are accepted. Another runtime without `Intl` or its tzdb
+returns explicit `TIME_ZONE_UNAVAILABLE`, never a guessed time. Code Mode cannot import this package entry as is; use
+the entry only where Node package imports are available, and otherwise apply the shipped guidance manually.
 
 The event must be one unmodified `wisprflow` `meeting` event with matching `external_id` and `ids.meetingId`, valid
-UTC `occurred_at`, account alias and section rows. Long summaries split by `events_list` across `text` and `sections[]`
-are joined in order, and malformed rows are refused. Input and transcript strings are screened with the plugin's
-existing secret guard, unsafe controls are refused, and unsafe text is never echoed or logged. Accepted untrusted text
-is JSON-quoted in the rendered lines so a newline cannot forge a `Transcript (view_transcript)` or other label, while
-the structured `summary.text` and `transcript.text` fields preserve the exact original text. `Summary (not a
-transcript)` is always labelled separately from `Transcript (view_transcript)`, which appears only when `source`,
-`account` and `meeting_id` all match the event; missing, wrong-source, conflicting and empty sources render an explicit
-`Transcript: unavailable (...)` line and never infer transcript text from the `transcript` label or summary. The
-formatter makes no provider or network call, takes no action on untrusted text and writes nothing. The skills
-reference this entry where the host can load the next-release package entry.
+UTC `occurred_at`, account alias, genuine ordered `Summary (part N)` section rows and, when present, a genuine
+`https://notes.wisprflow.ai/shared/...` share URL. Long summaries split by `events_list` across `text` and `sections[]`
+are joined in order, keeping separator whitespace at the split boundary; malformed rows, out-of-order or mislabelled
+sections and non-Wispr or userinfo share links are refused. Missing share links keep the explicit unavailable wording.
+Input and transcript strings are screened with the plugin's existing secret guard, all directional override/isolate
+controls (such as U+202E) and other unsafe controls are refused across every emitted field, and unsafe text is never
+echoed or logged. Accepted untrusted text is JSON-quoted in the rendered lines so a newline cannot forge a
+`Transcript (view_transcript)` or other label, while the structured `summary.text` and `transcript.text` fields
+preserve the exact original text. `Summary (not a transcript)` is always labelled separately from `Transcript
+(view_transcript)`, which appears only when `source`, `account` and `meeting_id` all match the event; missing,
+wrong-source, conflicting and empty sources render an explicit `Transcript: unavailable (...)` line and never infer
+transcript text from the `transcript` label or summary. The formatter makes no provider or network call, takes no
+action on untrusted text and writes nothing. The skills reference this entry where the host can load the next-release
+package entry.
 
 ## Contract
 

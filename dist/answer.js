@@ -9305,11 +9305,25 @@ function parseUtc(value) {
   if (!validDate(year, month, day) || hour > 23 || minute > 59 || second > 59) return void 0;
   return { text: value, ms: utcMs(year, month, day, hour, minute, second, millisecond) };
 }
+var BIDI_CONTROLS = /* @__PURE__ */ new Set([
+  1564,
+  8206,
+  8207,
+  8234,
+  8235,
+  8236,
+  8237,
+  8238,
+  8294,
+  8295,
+  8296,
+  8297
+]);
 function hasUnsafeControl(value) {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
     if (code === 9 || code === 10 || code === 13) continue;
-    if (code <= 31 || code >= 127 && code <= 159 || code === 8232 || code === 8233) return true;
+    if (code <= 31 || code >= 127 && code <= 159 || code === 8232 || code === 8233 || BIDI_CONTROLS.has(code)) return true;
   }
   return false;
 }
@@ -9321,10 +9335,21 @@ function safeReference(value, max) {
   if (new RegExp("\\s|\\p{Cc}", "u").test(value) || unsafeText(value)) return void 0;
   return value;
 }
+function safeShareLink(value) {
+  if (value.length > EVENT_LIMITS.url || /\s|\\/u.test(value)) return false;
+  if (!/^https:\/\/notes\.wisprflow\.ai\/shared\/[^\s\\]+$/u.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.hostname === "notes.wisprflow.ai" && parsed.username === "" && parsed.password === "" && parsed.port === "" && parsed.pathname.startsWith("/shared/") && parsed.pathname.length > "/shared/".length;
+  } catch {
+    return false;
+  }
+}
 function localZone(instant, viewerTimeZone) {
   const intl = globalThis.Intl;
   const DateTimeFormat = intl?.DateTimeFormat;
   if (typeof DateTimeFormat !== "function") return "TIME_ZONE_UNAVAILABLE";
+  if (/^[+\-\u2212]/u.test(viewerTimeZone)) return "INVALID_TIME_ZONE";
   let formatter;
   try {
     formatter = new DateTimeFormat("en-US", {
@@ -9343,6 +9368,8 @@ function localZone(instant, viewerTimeZone) {
   }
   let parts;
   try {
+    const resolved = formatter.resolvedOptions().timeZone;
+    if (typeof resolved !== "string" || resolved === "" || /^[+\-\u2212]/u.test(resolved)) return "INVALID_TIME_ZONE";
     parts = formatter.formatToParts(new Date(instant.ms));
   } catch {
     return "INVALID_TIME_ZONE";
@@ -9417,20 +9444,30 @@ function formatMeetingAnswer(input) {
     if (typeof event.title !== "string" || typeof event.text !== "string") {
       return failure2("INVALID_EVENT", "the meeting event has no string title or summary text", "Pass one unmodified event from events_list.");
     }
+    if (event.title.length > EVENT_LIMITS.title || event.text.length > EVENT_LIMITS.text) {
+      return failure2("INVALID_EVENT", "the meeting event title or summary exceeds the contract limits", "Pass one unmodified event from events_list.");
+    }
     if (unsafeText(event.title) || unsafeText(event.text)) {
       return failure2("UNSAFE_INPUT", "the meeting event contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.");
     }
     let summary = event.text;
     if (event.sections !== void 0) {
-      if (!Array.isArray(event.sections)) {
+      if (!Array.isArray(event.sections) || event.sections.length === 0 || event.sections.length > EVENT_LIMITS.sections || event.text.length === 0) {
         return failure2("INVALID_EVENT", "the meeting event has an invalid sections list", "Pass one unmodified event from events_list.");
       }
-      for (const row of event.sections) {
+      for (const [index, row] of event.sections.entries()) {
         if (!record2(row) || typeof row.heading !== "string" || typeof row.text !== "string") {
           return failure2("INVALID_EVENT", "the meeting event has an invalid section row", "Pass one unmodified event from events_list.");
         }
         if (unsafeText(row.heading) || unsafeText(row.text)) {
           return failure2("UNSAFE_INPUT", "the meeting event contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.");
+        }
+        if (row.heading !== `Summary (part ${index + 2})`) {
+          return failure2("INVALID_EVENT", "the meeting event has a section that is not the next ordered Summary part", "Pass one unmodified event from events_list.");
+        }
+        const keys = Object.keys(row);
+        if (keys.length !== 2 || !keys.includes("heading") || !keys.includes("text") || row.text.length === 0 || row.text.length > EVENT_LIMITS.text) {
+          return failure2("INVALID_EVENT", "the meeting event has an invalid section row", "Pass one unmodified event from events_list.");
         }
         summary += row.text;
       }
@@ -9451,7 +9488,14 @@ function formatMeetingAnswer(input) {
       if (unsafeText(event.url)) {
         return failure2("UNSAFE_INPUT", "the meeting share link contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.");
       }
-      shareLink = event.url.trim() === "" ? null : event.url;
+      if (event.url.trim() === "") {
+        shareLink = null;
+      } else {
+        if (!safeShareLink(event.url)) {
+          return failure2("INVALID_EVENT", "the meeting share link is not a genuine https Wispr Flow share URL", "Pass one unmodified event from events_list, or omit its share link.");
+        }
+        shareLink = event.url;
+      }
     }
     const rawTranscript = input.transcript;
     if (rawTranscript !== void 0 && rawTranscript !== null) {

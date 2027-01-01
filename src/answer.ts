@@ -12,7 +12,7 @@
  * are screened with the plugin's existing secret guard and unsafe controls are refused; accepted text is JSON-quoted
  * in the rendered answer so labels cannot be forged, while structured fields preserve the exact text.
  */
-import { secretKinds } from "@we-the-rebel-alliance/plugin-contract/events"
+import { EVENT_LIMITS, secretKinds } from "@we-the-rebel-alliance/plugin-contract/events"
 
 /** One UTC instant parsed from the provider's event `occurred_at` string. */
 interface UtcInstant {
@@ -159,11 +159,16 @@ function parseUtc(value: unknown): UtcInstant | undefined {
   return { text: value, ms: utcMs(year, month, day, hour, minute, second, millisecond) }
 }
 
+/** Unicode Bidi_Control characters, including directional marks, embeddings, overrides and isolates. */
+const BIDI_CONTROLS: ReadonlySet<number> = new Set([
+  0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069,
+])
+
 function hasUnsafeControl(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0
     if (code === 0x09 || code === 0x0a || code === 0x0d) continue
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) return true
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 || BIDI_CONTROLS.has(code)) return true
   }
   return false
 }
@@ -179,6 +184,26 @@ function safeReference(value: unknown, max: number): string | undefined {
   return value
 }
 
+/** Only genuine https Wispr Flow note share URLs on the vendor's share host are rendered. */
+function safeShareLink(value: string): boolean {
+  if (value.length > EVENT_LIMITS.url || /\s|\\/u.test(value)) return false
+  if (!/^https:\/\/notes\.wisprflow\.ai\/shared\/[^\s\\]+$/u.test(value)) return false
+  try {
+    const parsed = new URL(value)
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "notes.wisprflow.ai" &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      parsed.port === "" &&
+      parsed.pathname.startsWith("/shared/") &&
+      parsed.pathname.length > "/shared/".length
+    )
+  } catch {
+    return false
+  }
+}
+
 interface LocalZoneResult {
   readonly localDate: string
   readonly localTime: string
@@ -189,6 +214,7 @@ function localZone(instant: UtcInstant, viewerTimeZone: string): LocalZoneResult
   const intl = (globalThis as { readonly Intl?: { readonly DateTimeFormat?: unknown } }).Intl
   const DateTimeFormat = intl?.DateTimeFormat
   if (typeof DateTimeFormat !== "function") return "TIME_ZONE_UNAVAILABLE"
+  if (/^[+\-\u2212]/u.test(viewerTimeZone)) return "INVALID_TIME_ZONE"
   let formatter: Intl.DateTimeFormat
   try {
     formatter = new (DateTimeFormat as typeof Intl.DateTimeFormat)("en-US", {
@@ -207,6 +233,9 @@ function localZone(instant: UtcInstant, viewerTimeZone: string): LocalZoneResult
   }
   let parts: Intl.DateTimeFormatPart[]
   try {
+    const resolved = formatter.resolvedOptions().timeZone
+    // Intl also accepts fixed numeric offsets such as "-05:00"; this entry accepts only the runtime's IANA zone names.
+    if (typeof resolved !== "string" || resolved === "" || /^[+\-\u2212]/u.test(resolved)) return "INVALID_TIME_ZONE"
     parts = formatter.formatToParts(new Date(instant.ms))
   } catch {
     return "INVALID_TIME_ZONE"
@@ -297,20 +326,35 @@ export function formatMeetingAnswer(input: MeetingAnswerInput): FormatMeetingAns
     if (typeof event.title !== "string" || typeof event.text !== "string") {
       return failure("INVALID_EVENT", "the meeting event has no string title or summary text", "Pass one unmodified event from events_list.")
     }
+    if (event.title.length > EVENT_LIMITS.title || event.text.length > EVENT_LIMITS.text) {
+      return failure("INVALID_EVENT", "the meeting event title or summary exceeds the contract limits", "Pass one unmodified event from events_list.")
+    }
     if (unsafeText(event.title) || unsafeText(event.text)) {
       return failure("UNSAFE_INPUT", "the meeting event contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
     }
     let summary = event.text
     if (event.sections !== undefined) {
-      if (!Array.isArray(event.sections)) {
+      if (
+        !Array.isArray(event.sections) ||
+        event.sections.length === 0 ||
+        event.sections.length > EVENT_LIMITS.sections ||
+        event.text.length === 0
+      ) {
         return failure("INVALID_EVENT", "the meeting event has an invalid sections list", "Pass one unmodified event from events_list.")
       }
-      for (const row of event.sections) {
+      for (const [index, row] of event.sections.entries()) {
         if (!record(row) || typeof row.heading !== "string" || typeof row.text !== "string") {
           return failure("INVALID_EVENT", "the meeting event has an invalid section row", "Pass one unmodified event from events_list.")
         }
         if (unsafeText(row.heading) || unsafeText(row.text)) {
           return failure("UNSAFE_INPUT", "the meeting event contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
+        }
+        if (row.heading !== `Summary (part ${index + 2})`) {
+          return failure("INVALID_EVENT", "the meeting event has a section that is not the next ordered Summary part", "Pass one unmodified event from events_list.")
+        }
+        const keys = Object.keys(row)
+        if (keys.length !== 2 || !keys.includes("heading") || !keys.includes("text") || row.text.length === 0 || row.text.length > EVENT_LIMITS.text) {
+          return failure("INVALID_EVENT", "the meeting event has an invalid section row", "Pass one unmodified event from events_list.")
         }
         summary += row.text
       }
@@ -331,7 +375,14 @@ export function formatMeetingAnswer(input: MeetingAnswerInput): FormatMeetingAns
       if (unsafeText(event.url)) {
         return failure("UNSAFE_INPUT", "the meeting share link contains a secret or control characters that cannot be rendered", "Remove the unsafe input or secret before formatting.")
       }
-      shareLink = event.url.trim() === "" ? null : event.url
+      if (event.url.trim() === "") {
+        shareLink = null
+      } else {
+        if (!safeShareLink(event.url)) {
+          return failure("INVALID_EVENT", "the meeting share link is not a genuine https Wispr Flow share URL", "Pass one unmodified event from events_list, or omit its share link.")
+        }
+        shareLink = event.url
+      }
     }
     const rawTranscript = input.transcript
     if (rawTranscript !== undefined && rawTranscript !== null) {
