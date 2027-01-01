@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { after, test } from "node:test"
+import { decodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { manifest, packageName, version } from "../../src/manifest.ts"
 import { canonicalJson, effectProblems } from "../conformance/fixture-checks.ts"
@@ -91,7 +92,7 @@ function answerPermissions(
   host: Pick<Host, "client">,
   sessionID: string,
   expectations: readonly ExpectedPermission[],
-  beforeReply?: (expectation: ExpectedPermission, row: PermissionRow, index: number) => void
+  beforeReply?: (expectation: ExpectedPermission, row: PermissionRow, index: number) => void | Promise<void>
 ): { readonly replied: () => number; stop(): Promise<void> } {
   let done = false
   let failure: Error | undefined
@@ -114,7 +115,7 @@ function answerPermissions(
           const expected = expectations[next]
           if (expected === undefined) throw new Error(`${sessionID}: unexpected permission ask ${JSON.stringify(row)}`)
           assertPermissionRow(row, expected, sessionID)
-          beforeReply?.(expected, row, next)
+          await beforeReply?.(expected, row, next)
           await host.client.permission.reply({
             sessionID,
             requestID: row.id,
@@ -557,14 +558,17 @@ function rawPermission(tool: string, decision: PermissionDecision, args: Readonl
   }
 }
 
-function accountsRemovePermission(decision: PermissionDecision): ExpectedPermission {
+function accountsPermission(method: "accounts_add" | "accounts_remove", decision: PermissionDecision): ExpectedPermission {
   return {
-    action: "wisprflow.accounts_remove",
+    action: `wisprflow.${method}`,
     resources: ["default:*"],
     decision,
     alias: "default",
-    metadataKeys: ["input"],
-    input: { account: "default", alias: "fixturetemp" }
+    metadataKeys: ["input", "required"],
+    input: { account: "default", alias: "fixturetemp" },
+    metadataCheck(metadata) {
+      assert.equal(metadata["required"], true, `the ${method} permission did not require a fresh answer`)
+    }
   }
 }
 
@@ -973,11 +977,20 @@ test("the eight raw MCP mutation wrappers ask, decline, approve and preserve sta
   }
 })
 
-test("dynamic account add and remove keep complete alias lists and sibling identities with no provider effect", { timeout: 240_000 }, async () => {
+test("dynamic account add and remove keep complete alias lists and sibling identities with no provider effect", { timeout: 300_000 }, async () => {
   assertByteCheckedEntry()
   const root = join(ROOT, "fixture-accounts")
   const fixture = createFixtureHost()
-  const options = { entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW, storageKey: "durable-accounts" } as const
+  const fixtureInitialState = structuredClone(fixture.state)
+  const options = {
+    entry,
+    root,
+    fake: fixture,
+    clock: WISPRFLOW_FIXTURE_NOW,
+    storageKey: "durable-accounts",
+    options: { access: "ask-changes", accounts: { work: {}, personal: {} } }
+  } as const
+  const DYNAMIC_KEY = "accounts.dynamic.v1"
   let host: Host | undefined
   try {
     host = await startWisprFlowHost(options)
@@ -1014,7 +1027,14 @@ test("dynamic account add and remove keep complete alias lists and sibling ident
       const plugins = (await current.client.plugin.list(location(current))).data
       return plugins.find((entry) => entry.id === "wisprflow")?.state?.status === "active"
     }
-    const expectAccounts = async (current: Host, label: string, expectedAccounts: readonly Record<string, unknown>[], expectedServers: readonly string[], expectedState: string) => {
+    const expectAccounts = async (
+      current: Host,
+      label: string,
+      expectedAccounts: readonly Record<string, unknown>[],
+      expectedServers: readonly string[],
+      expectedState: string,
+      expectedStorage: unknown
+    ) => {
       assert.equal(await pluginActive(current), true, `${label} plugin registration is not active`)
       const listed = await freshCall(current, "accounts_list", {})
       assert.deepEqual(listed.output, { accounts: expectedAccounts, trust: "untrusted" }, `${label} complete accounts_list`)
@@ -1030,81 +1050,135 @@ test("dynamic account add and remove keep complete alias lists and sibling ident
         `${label} status account registrations`
       )
       assert.deepEqual(await hostRegistrations(current), expectedServers, `${label} host MCP server registrations`)
+      assert.deepEqual(await current.readStorage(DYNAMIC_KEY), expectedStorage, `${label} persisted dynamic account storage`)
+      assert.deepEqual(fixture.state, fixtureInitialState, `${label} changed fixture state`)
       assert.equal(fixture.calls.length, 0, `${label} called a provider tool`)
       assert.equal(fixture.searches.length, 0, `${label} searched the provider`)
       assert.equal(fixture.effects.length, 0, `${label} recorded a provider effect`)
     }
-
-    await expectAccounts(host, "before add", expectedStaticAccounts, ["wisprflow-personal", "wisprflow-work"], "ready")
+    const staticAccounts = expectedStaticAccounts
+    const staticServers = ["wisprflow-personal", "wisprflow-work"]
+    const dynamicAccounts = [...expectedStaticAccounts, expectedDynamicAccount]
+    const dynamicServers = ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"]
     const siblingIdentities = structuredClone(expectedStaticAccounts)
 
-    const added = await freshCall(host, "accounts_add", { alias: "fixturetemp" })
+    await expectAccounts(host, "before add", staticAccounts, staticServers, "ready", undefined)
+
+    const declinedAddSession = await allowSession(host, [{ action: "wisprflow.accounts_add", resource: "*", effect: "ask" }])
+    const declineAdder = answerPermissions(
+      host,
+      declinedAddSession,
+      [accountsPermission("accounts_add", "reject")],
+      async () => {
+        assert.equal(await (host as Host).readStorage(DYNAMIC_KEY), undefined, "declined add wrote storage before its reply")
+        assert.deepEqual(await hostRegistrations(host as Host), staticServers, "declined add registered a server before its reply")
+        assert.equal(fixture.calls.length, 0, "declined add dispatched before its reply")
+      }
+    )
+    let declinedAdd: { readonly code: string; readonly message: string }
+    try {
+      declinedAdd = await rpcRefusal(() => rpc(host as Host, "accounts_add", declinedAddSession, { alias: "fixturetemp" }))
+    } finally {
+      await declineAdder.stop()
+    }
+    assert.equal(declinedAdd.code, "PERMISSION_DENIED")
+    assert.equal(declineAdder.replied(), 1, "declined accounts_add answered exactly once")
+    await expectAccounts(host, "after declined add", staticAccounts, staticServers, "ready", undefined)
+    await host.close()
+    host = undefined
+
+    host = await startWisprFlowHost(options)
+    await expectAccounts(host, "durable reopen after declined add", staticAccounts, staticServers, "ready", undefined)
+
+    const approvedAddSession = await allowSession(host, [{ action: "wisprflow.accounts_add", resource: "*", effect: "ask" }])
+    const approverAdder = answerPermissions(
+      host,
+      approvedAddSession,
+      [accountsPermission("accounts_add", "once")],
+      async () => {
+        assert.equal(await (host as Host).readStorage(DYNAMIC_KEY), undefined, "approved add wrote storage before its reply")
+        assert.deepEqual(await hostRegistrations(host as Host), staticServers, "approved add registered a server before its reply")
+        const listed = await freshCall(host as Host, "accounts_list", {})
+        assert.deepEqual(listed.output, { accounts: staticAccounts, trust: "untrusted" }, "approved add listed the alias before its reply")
+        assert.equal(fixture.calls.length, 0, "approved add dispatched before its reply")
+      }
+    )
+    let added: { readonly output?: unknown }
+    try {
+      added = await rpc(host as Host, "accounts_add", approvedAddSession, { alias: "fixturetemp" })
+    } finally {
+      await approverAdder.stop()
+    }
+    assert.equal(approverAdder.replied(), 1, "approved accounts_add answered exactly once")
     const addedOutput = added.output as Record<string, unknown>
     assert.equal(addedOutput["alias"], "fixturetemp")
     assert.equal(addedOutput["name"], "wisprflow-fixturetemp")
     assert.deepEqual(addedOutput["problems"], [])
     assert.equal(typeof addedOutput["addedAt"], "string")
     assert.ok(Number.isFinite(Date.parse(String(addedOutput["addedAt"]))), "accounts_add addedAt is not a timestamp")
-    await expectAccounts(
-      host,
-      "after add",
-      [...expectedStaticAccounts, expectedDynamicAccount],
-      ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"],
-      "needs_sign_in"
-    )
+    const addedStorage = [{ alias: "fixturetemp", addedAt: addedOutput["addedAt"] }]
+    await expectAccounts(host, "after approved add", dynamicAccounts, dynamicServers, "needs_sign_in", addedStorage)
+    assert.deepEqual(expectedStaticAccounts, siblingIdentities, "adding the dynamic alias changed sibling identities")
     await host.close()
     host = undefined
 
     host = await startWisprFlowHost(options)
-    await expectAccounts(
-      host,
-      "durable reopen after add",
-      [...expectedStaticAccounts, expectedDynamicAccount],
-      ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"],
-      "needs_sign_in"
-    )
+    await expectAccounts(host, "durable reopen after approved add", dynamicAccounts, dynamicServers, "needs_sign_in", addedStorage)
 
-    const declineSession = await allowSession(host, [{ action: "wisprflow.accounts_remove", resource: "*", effect: "ask" }])
-    const rejecter = answerPermissions(host, declineSession, [accountsRemovePermission("reject")], () => {
-      assert.equal(fixture.calls.length, 0, "declined accounts_remove dispatched before its reply")
-    })
-    let declined: { readonly code: string; readonly message: string }
+    const declineRemoveSession = await allowSession(host, [{ action: "wisprflow.accounts_remove", resource: "*", effect: "ask" }])
+    const rejecter = answerPermissions(
+      host,
+      declineRemoveSession,
+      [accountsPermission("accounts_remove", "reject")],
+      async () => {
+        assert.deepEqual(await (host as Host).readStorage(DYNAMIC_KEY), addedStorage, "declined remove changed storage before its reply")
+        assert.deepEqual(await hostRegistrations(host as Host), dynamicServers, "declined remove changed registrations before its reply")
+        assert.equal(fixture.calls.length, 0, "declined remove dispatched before its reply")
+      }
+    )
+    let declinedRemove: { readonly code: string; readonly message: string }
     try {
-      declined = await rpcRefusal(() => rpc(host as Host, "accounts_remove", declineSession, { alias: "fixturetemp" }))
+      declinedRemove = await rpcRefusal(() => rpc(host as Host, "accounts_remove", declineRemoveSession, { alias: "fixturetemp" }))
     } finally {
       await rejecter.stop()
     }
-    assert.equal(declined.code, "PERMISSION_DENIED")
-    assert.equal(rejecter.replied(), 1, "accounts_remove decline answered exactly once")
-    await expectAccounts(
-      host,
-      "after declined removal",
-      [...expectedStaticAccounts, expectedDynamicAccount],
-      ["wisprflow-fixturetemp", "wisprflow-personal", "wisprflow-work"],
-      "needs_sign_in"
-    )
+    assert.equal(declinedRemove.code, "PERMISSION_DENIED")
+    assert.equal(rejecter.replied(), 1, "declined accounts_remove answered exactly once")
+    await expectAccounts(host, "after declined removal", dynamicAccounts, dynamicServers, "needs_sign_in", addedStorage)
+    await host.close()
+    host = undefined
 
-    const approveSession = await allowSession(host, [{ action: "wisprflow.accounts_remove", resource: "*", effect: "ask" }])
-    const approver = answerPermissions(host, approveSession, [accountsRemovePermission("once")], () => {
-      assert.equal(fixture.calls.length, 0, "approved accounts_remove dispatched before its grant")
-    })
+    host = await startWisprFlowHost(options)
+    await expectAccounts(host, "durable reopen after declined removal", dynamicAccounts, dynamicServers, "needs_sign_in", addedStorage)
+
+    const approveRemoveSession = await allowSession(host, [{ action: "wisprflow.accounts_remove", resource: "*", effect: "ask" }])
+    const approver = answerPermissions(
+      host,
+      approveRemoveSession,
+      [accountsPermission("accounts_remove", "once")],
+      async () => {
+        assert.deepEqual(await (host as Host).readStorage(DYNAMIC_KEY), addedStorage, "approved remove wrote storage before its reply")
+        assert.deepEqual(await hostRegistrations(host as Host), dynamicServers, "approved remove changed registrations before its reply")
+        const listed = await freshCall(host as Host, "accounts_list", {})
+        assert.deepEqual(listed.output, { accounts: dynamicAccounts, trust: "untrusted" }, "approved remove lost the alias before its reply")
+        assert.equal(fixture.calls.length, 0, "approved remove dispatched before its reply")
+      }
+    )
     let removed: { readonly output?: unknown }
     try {
-      removed = await rpc(host as Host, "accounts_remove", approveSession, { alias: "fixturetemp" })
+      removed = await rpc(host as Host, "accounts_remove", approveRemoveSession, { alias: "fixturetemp" })
     } finally {
       await approver.stop()
     }
     assert.equal(approver.replied(), 1, "accounts_remove approval answered exactly once")
     assert.deepEqual(removed.output, { alias: "fixturetemp", name: "wisprflow-fixturetemp", removed: true, problems: [] })
-    await expectAccounts(host, "after removal", expectedStaticAccounts, ["wisprflow-personal", "wisprflow-work"], "ready")
+    await expectAccounts(host, "after approved removal", staticAccounts, staticServers, "ready", [])
     assert.deepEqual(expectedStaticAccounts, siblingIdentities, "removing the dynamic alias changed sibling identities")
-    assert.equal(fixture.calls.length, 0, "accounts_remove called a provider tool")
-    assert.equal(fixture.effects.length, 0, "accounts_remove recorded a provider effect")
     await host.close()
     host = undefined
 
     host = await startWisprFlowHost(options)
-    await expectAccounts(host, "durable reopen after removal", expectedStaticAccounts, ["wisprflow-personal", "wisprflow-work"], "ready")
+    await expectAccounts(host, "durable reopen after approved removal", staticAccounts, staticServers, "ready", [])
   } finally {
     await host?.close()
     rmSync(root, { recursive: true, force: true })
@@ -1116,10 +1190,27 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
   const root = join(ROOT, "fixture-cursor")
   const fixture = createFixtureHost()
   const options = { entry, root, fake: fixture, clock: WISPRFLOW_FIXTURE_NOW, storageKey: "durable-cursor" } as const
+  const SINCE = "2026-11-21"
+  const expectedSearch = {
+    alias: "work",
+    input: { since: "2026-11-21T00:00:00.000Z", until: "2026-11-25T07:00:01.000Z", limit: 200 }
+  }
+  const BINDING_WORK = { plugin: "wisprflow", source: "wisprflow", account: "work" } as const
+  const snapshot = (target: FixtureHost) => ({
+    calls: structuredClone(target.calls),
+    searches: structuredClone(target.searches),
+    effects: structuredClone(target.effects),
+    state: structuredClone(target.state)
+  })
+  const expectUnchanged = (target: FixtureHost, before: ReturnType<typeof snapshot>, label: string) => {
+    assert.deepEqual(target.calls, before.calls, `${label} changed the complete provider attempt trace`)
+    assert.deepEqual(target.searches, before.searches, `${label} changed the complete provider searches`)
+    assert.deepEqual(target.effects, before.effects, `${label} changed the provider effects`)
+    assert.deepEqual(target.state, before.state, `${label} changed the complete fixture state`)
+  }
   let host: Host | undefined
   try {
     host = await startWisprFlowHost(options)
-    const SINCE = "2026-11-21"
     const allow = await allowSession(host)
     const first = await rpc(host, "events_list", allow, { source: "wisprflow", account: "work", since: SINCE, limit: 1 })
     const firstPage = first.output as {
@@ -1133,6 +1224,7 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     assert.equal(firstPage.events[0]?.url, "https://notes.wisprflow.ai/shared/fixture-meeting-02")
     assert.ok(typeof firstPage.cursor === "string" && firstPage.cursor.length > 0)
     assert.equal(firstPage.more, true)
+    assert.deepEqual(fixture.searches, [expectedSearch], "the first read carried the exact since, until and limit")
     const firstCursor = firstPage.cursor
     const firstEvent = firstPage.events[0]
     assert.ok(firstEvent !== undefined)
@@ -1155,10 +1247,12 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
 
     host = await startWisprFlowHost(options)
     const resumedAllow = await allowSession(host)
-    const searchesBeforeWrongAlias = fixture.searches.length
+    const beforeWrongAlias = snapshot(fixture)
+    assert.deepEqual(fixture.searches, [expectedSearch])
     const wrongAlias = await rpcRefusal(() => rpc(host as Host, "events_list", resumedAllow, { source: "wisprflow", account: "personal", cursor: firstCursor }))
     assert.equal(wrongAlias.code, "CURSOR_INVALID", "another alias cannot use the work cursor")
-    assert.equal(fixture.searches.length, searchesBeforeWrongAlias, "the wrong-alias refusal made zero provider searches")
+    expectUnchanged(fixture, beforeWrongAlias, "the first wrong-alias refusal")
+    assert.deepEqual(fixture.searches, [expectedSearch], "the wrong-alias refusal made no provider search")
     const resumed = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", cursor: firstCursor, limit: 1 })
     const secondPage = resumed.output as {
       readonly cursor?: string
@@ -1169,9 +1263,9 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     assert.equal(secondPage.events[0]?.external_id, "fixture-meeting-03", "the fresh host continues to a distinct nonempty page")
     assert.notEqual(secondPage.events[0]?.hash, firstEvent.hash)
     assert.equal(secondPage.events[0]?.occurred_at, "2026-11-22T10:00:00.000Z")
-    assert.ok(fixture.searches.length > searchesBeforeWrongAlias)
     assert.ok(typeof secondPage.cursor === "string" && secondPage.cursor.length > 0)
     assert.equal(secondPage.more, true)
+    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch], "the resumed read kept the exact original since filter")
     const secondCursor = secondPage.cursor
     const rest = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", cursor: secondCursor, limit: 50 })
     const restPage = rest.output as {
@@ -1181,16 +1275,9 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     }
     const restIds = restPage.events.map((event) => event.external_id)
     assert.deepEqual(restIds, ["fixture-meeting-04"], "continuing the saved cursor loses no later meetings")
-    for (const entry of fixture.searches.slice(searchesBeforeWrongAlias)) {
-      const searchedSince = (entry.input as Readonly<Record<string, unknown>>)["since"]
-      assert.ok(typeof searchedSince === "string", "the resumed provider search carried a since bound")
-      assert.ok(
-        Date.parse(searchedSince) >= Date.parse(`${SINCE}T00:00:00.000Z`),
-        `the cursor continuation searched before the original since filter: ${searchedSince}`
-      )
-    }
     assert.equal(restPage.more, false, "the rest page is terminal")
     assert.ok(typeof restPage.cursor === "string" && restPage.cursor.length > 0, "the terminal page carries a terminal cursor")
+    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch], "continuing the cursor kept the exact since filter")
     const terminalCursor = restPage.cursor
     const full = await rpc(host, "events_list", resumedAllow, { source: "wisprflow", account: "work", since: SINCE, limit: 50 })
     const fullPage = full.output as { readonly events: readonly { readonly external_id: string; readonly hash?: string }[] }
@@ -1206,35 +1293,57 @@ test("meeting cursor pages stay nonempty and continue across restart while rejec
     for (const event of [firstEvent, ...secondPage.events, ...restPage.events]) {
       if (event.hash !== undefined) assert.equal(event.hash, hashes.get(event.external_id), `${event.external_id} hash stays stable`)
     }
+    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the full read used the exact since filter")
     await host.close()
     host = undefined
 
     const swapped = createFixtureHost({ state: fixture.state, credentials: { work: "synthetic-wisprflow-work-swapped" } })
     host = await startWisprFlowHost({ ...options, fake: swapped })
     const swappedAllow = await allowSession(host)
-    const searchesBeforeOwner = swapped.searches.length
+    const beforeWrongOwner = snapshot(swapped)
+    assert.deepEqual(swapped.searches, [])
     const wrongOwner = await rpcRefusal(() => rpc(host as Host, "events_list", swappedAllow, { source: "wisprflow", account: "work", cursor: terminalCursor }))
     assert.equal(wrongOwner.code, "ACCOUNT_MISMATCH", "a different owner cannot use the terminal cursor")
-    assert.equal(swapped.searches.length, searchesBeforeOwner, "the wrong owner refusal made zero provider searches")
+    expectUnchanged(swapped, beforeWrongOwner, "the wrong-owner refusal")
+    assert.deepEqual(swapped.searches, [], "the wrong owner refusal made zero provider searches")
+    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the wrong-owner refusal left the original host searches unchanged")
     await host.close()
     host = undefined
 
     host = await startWisprFlowHost(options)
     const terminalAllow = await allowSession(host)
-    const searchesBeforeTerminal = fixture.searches.length
+    const beforeTerminalWrongAlias = snapshot(fixture)
     const wrongAliasTerminal = await rpcRefusal(() => rpc(host as Host, "events_list", terminalAllow, { source: "wisprflow", account: "personal", cursor: terminalCursor }))
     assert.equal(wrongAliasTerminal.code, "CURSOR_INVALID", "another alias cannot use the terminal cursor after restart")
-    assert.equal(fixture.searches.length, searchesBeforeTerminal, "the terminal wrong-alias refusal made zero provider searches")
+    expectUnchanged(fixture, beforeTerminalWrongAlias, "the terminal wrong-alias refusal")
+    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the terminal wrong-alias refusal made zero provider searches")
     const terminal = await rpc(host, "events_list", terminalAllow, { source: "wisprflow", account: "work", cursor: terminalCursor })
-    const terminalPage = terminal.output as {
-      readonly events: readonly unknown[]
-      readonly more?: boolean
-      readonly cursor?: string
+    const expectedTerminalCursor =
+      "eyJ2IjoyLCJzIjoid2lzcHJmbG93IiwiYiI6ImVjOWE1ZTk2ZDQyZTljZWQiLCJvIjoiM2FlOTE4ODFkM2JiM2UwMCIsInQiOjE3OTU1OTAwMDAwMDAsImkiOiIiLCJmIjoxNzk1MjE5MjAwMDAwLCJyIjoia1B5eDcwTTNQUkhpUGZTcVNCejhRdnBRIn0"
+    const expectedTerminal = {
+      source: "wisprflow",
+      account: "work",
+      owner: { id: "wisprflow:credential:synthetic-wisprflow-work", label: "Wispr Flow (work)", verified: false },
+      events: [],
+      cursor: expectedTerminalCursor,
+      more: false,
+      trust: "untrusted",
+      plugin: packageName,
+      asOf: "2026-11-25T09:00:00.000Z"
     }
-    assert.deepEqual(terminalPage.events, [], "the terminal cursor lists no duplicate meeting after restart and owner rejection")
-    assert.equal(terminalPage.more, false)
-    assert.ok(typeof terminalPage.cursor === "string" && terminalPage.cursor.length > 0)
-    assert.ok(fixture.searches.length > searchesBeforeTerminal, "the valid terminal read searched the provider")
+    assert.deepEqual(terminal.output, expectedTerminal, "the terminal response is the exact empty page in the bound work cursor identity")
+    assert.deepEqual(
+      decodeBoundCursor(BINDING_WORK, terminalCursor),
+      { ok: true, state: { o: "3ae91881d3bb3e00", t: 1795428000000, i: "fixture-meeting-04", f: 1795219200000, r: "kPyx70M3PRHiPfSqSBz8QvpQ" } },
+      "the terminal input cursor carries the exact work binding, position and look-back identity"
+    )
+    assert.deepEqual(
+      decodeBoundCursor(BINDING_WORK, expectedTerminalCursor),
+      { ok: true, state: { o: "3ae91881d3bb3e00", t: 1795590000000, i: "", f: 1795219200000, r: "kPyx70M3PRHiPfSqSBz8QvpQ" } },
+      "the terminal response cursor carries the same owner and filter identity at the terminal position"
+    )
+    assert.deepEqual(decodeBoundCursor({ ...BINDING_WORK, account: "personal" }, expectedTerminalCursor), { ok: false, reason: "foreign" })
+    assert.deepEqual(fixture.searches, [expectedSearch, expectedSearch, expectedSearch, expectedSearch, expectedSearch], "the valid terminal read used the exact since filter")
   } finally {
     await host?.close()
     rmSync(root, { recursive: true, force: true })

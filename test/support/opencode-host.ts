@@ -84,6 +84,7 @@ export async function startWisprFlowHost<F extends { readonly host: Host } = Ret
   readonly directory: string
   readonly fake: F
   readonly emitted: Emitted[]
+  readStorage(key: string): Promise<unknown>
   close(): Promise<void>
 }> {
   const fake = options.fake ?? (fakeHost() as unknown as F)
@@ -93,12 +94,14 @@ export async function startWisprFlowHost<F extends { readonly host: Host } = Ret
   mkdirSync(directory, { recursive: true })
   mkdirSync(config, { recursive: true })
   const emitted: Emitted[] = []
+  let capturedStorage: { readonly get: (key: string) => Promise<unknown> } | undefined
   const shipped = (await import(pathToFileURL(options.entry).href)) as {
     default: { id: string; setup: (context: never, register?: unknown) => Promise<unknown> | unknown }
   }
   const wrapped = Plugin.define({
     id: shipped.default.id,
     async setup(context) {
+      capturedStorage = (context as unknown as { readonly storage?: { readonly get: (key: string) => Promise<unknown> } }).storage
       const proxied = new Proxy(context, {
         get(target, key, receiver) {
           if (key === "options") return options.options ?? OPTIONS
@@ -231,6 +234,10 @@ export async function startWisprFlowHost<F extends { readonly host: Host } = Ret
     directory,
     fake,
     emitted,
+    async readStorage(key: string): Promise<unknown> {
+      if (capturedStorage === undefined) throw new Error("the embedded host exposes no plugin storage")
+      return await capturedStorage.get(key)
+    },
     async close() {
       await client.close().catch(() => undefined)
     },

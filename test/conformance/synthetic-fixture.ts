@@ -13,9 +13,9 @@
  * routing and durable meeting cursors without claiming a generic conformance run or a release qualification.
  */
 import { readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import {
-  isTrustedSyntheticFixture,
   type SyntheticAsk,
   type SyntheticAskDecision,
   type SyntheticEffectInput,
@@ -87,6 +87,7 @@ interface FixtureAccount {
 export interface FixtureMeeting {
   readonly id: string
   readonly title: string
+  readonly series_id: string
   readonly start_time: string
   readonly attendees: readonly { readonly name: string; readonly email?: string }[]
   readonly share_link: string
@@ -97,6 +98,7 @@ export interface FixtureMeeting {
 export interface FixtureUpcoming {
   readonly calendar_id: string
   readonly title: string
+  readonly series_id: string
   readonly start_time: string
   readonly end_time: string
   readonly calendar_name: string
@@ -176,6 +178,7 @@ const INITIAL_STATE: FixtureState = {
     work: [
       {
         id: "fixture-meeting-01",
+        series_id: "fixture-series-alpha",
         title: "Fixture meeting one",
         start_time: "2026-11-20T10:00:00.000Z",
         attendees: [{ name: "Ada Example", email: "ada@example.test" }],
@@ -185,6 +188,7 @@ const INITIAL_STATE: FixtureState = {
       },
       {
         id: "fixture-meeting-02",
+        series_id: "fixture-series-beta",
         title: "Fixture meeting two",
         start_time: "2026-11-21T10:00:00.000Z",
         attendees: [{ name: "Lin Sample" }],
@@ -194,6 +198,7 @@ const INITIAL_STATE: FixtureState = {
       },
       {
         id: "fixture-meeting-03",
+        series_id: "fixture-series-gamma",
         title: "Fixture meeting three",
         start_time: "2026-11-22T10:00:00.000Z",
         attendees: [],
@@ -203,6 +208,7 @@ const INITIAL_STATE: FixtureState = {
       },
       {
         id: "fixture-meeting-04",
+        series_id: "fixture-series-gamma",
         title: "Fixture meeting four",
         start_time: "2026-11-23T10:00:00.000Z",
         attendees: [],
@@ -214,6 +220,7 @@ const INITIAL_STATE: FixtureState = {
     personal: [
       {
         id: "fixture-personal-01",
+        series_id: "fixture-series-personal",
         title: "Fixture personal meeting",
         start_time: "2026-11-22T12:00:00.000Z",
         attendees: [{ name: "Rowan Vale" }],
@@ -227,6 +234,7 @@ const INITIAL_STATE: FixtureState = {
     work: [
       {
         calendar_id: "fixture-calendar-01",
+        series_id: "fixture-calendar-series",
         title: "Fixture upcoming one",
         start_time: "2026-11-25T12:00:00.000Z",
         end_time: "2026-11-25T13:00:00.000Z",
@@ -405,14 +413,14 @@ const EXPECTED_EFFECTS: Readonly<Record<string, SyntheticExpectedEffect>> = {
     "fixture-meeting-01",
     notesPath("fixture-meeting-01"),
     INITIAL_STATE.accounts.work.notes["fixture-meeting-01"],
-    INITIAL_STATE.accounts.work.notes["fixture-meeting-01"]?.replace(ACTION_NOTES_OLD, ACTION_NOTES_NEW)
+    INITIAL_STATE.accounts.work.notes["fixture-meeting-01"]?.replace(ACTION_NOTES_OLD, () => ACTION_NOTES_NEW)
   ),
   "mcp:edit_meeting_notes": directEffect(
     "edit_meeting_notes",
     "fixture-meeting-02",
     notesPath("fixture-meeting-02"),
     INITIAL_STATE.accounts.work.notes["fixture-meeting-02"],
-    INITIAL_STATE.accounts.work.notes["fixture-meeting-02"]?.replace(RAW_NOTES_OLD, RAW_NOTES_NEW)
+    INITIAL_STATE.accounts.work.notes["fixture-meeting-02"]?.replace(RAW_NOTES_OLD, () => RAW_NOTES_NEW)
   ),
   commit_folder_create: fullWorkEffect("create_folder", "fol-02", (work) => createFolderExpected(work, ACTION_FOLDER_NAME)),
   "mcp:create_folder": fullWorkEffect("create_folder", "fol-02", (work) => createFolderExpected(work, RAW_FOLDER_NAME)),
@@ -666,7 +674,7 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
     const existing = account.notes[target] ?? ""
     const occurrences = existing.split(oldText).length - 1
     if (occurrences !== 1) throw new Error("UNAVAILABLE: fixture edit_meeting_notes requires old_text to appear once")
-    account.notes[target] = existing.replace(oldText, newText)
+    account.notes[target] = existing.replace(oldText, () => newText)
     return { target, result: { outcome: "ok", meeting_id: target, replaced: oldText.length, written: newText.length } }
   }
   if (tool === "create_folder") {
@@ -796,8 +804,18 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
       removed = members.length - keep.length
       account.folder_members[rule.folder_id] = keep
     } else if (past === "remove_all") {
-      removed = members.length
-      account.folder_members[rule.folder_id] = []
+      const series = rule.meeting_id !== undefined
+        ? state.meetings[alias].find((meeting) => meeting.id === rule.meeting_id)?.series_id
+        : rule.calendar_id !== undefined
+          ? state.upcoming[alias].find((event) => event.calendar_id === rule.calendar_id)?.series_id
+          : undefined
+      const inSeries = (meetingId: string): boolean => {
+        if (series !== undefined) return state.meetings[alias].find((meeting) => meeting.id === meetingId)?.series_id === series
+        return rule.meeting_id === meetingId || rule.added.includes(meetingId)
+      }
+      const keep = members.filter((id) => !inSeries(id))
+      removed = members.length - keep.length
+      account.folder_members[rule.folder_id] = keep
     }
     return {
       target: rule.rule_id,
@@ -817,6 +835,16 @@ function mutate(tool: string, args: Readonly<Record<string, unknown>>, alias: Al
 
 function readAccount(alias: Alias, state: FixtureState) {
   return state.accounts[alias]
+}
+
+function providerUpcoming(event: FixtureUpcoming): Record<string, unknown> {
+  return {
+    calendar_id: event.calendar_id,
+    title: event.title,
+    start_time: event.start_time,
+    end_time: event.end_time,
+    calendar_name: event.calendar_name
+  }
 }
 
 function providerMeeting(meeting: FixtureMeeting): Record<string, unknown> {
@@ -881,7 +909,7 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
     const events = state.upcoming[alias]
     return {
       window_hours: typeof args["window_hours"] === "number" ? args["window_hours"] : 24,
-      events: structuredClone(events),
+      events: events.map(providerUpcoming),
       count: events.length,
       has_more: false,
       calendar_connected: true
@@ -907,10 +935,10 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
   if (tool === "get_upcoming_meeting" || tool === "get_calendar_event") {
     const event = state.upcoming[alias].find((entry) => entry.calendar_id === args["calendar_id"])
     if (event === undefined) throw new Error(`UNAVAILABLE: fixture ${tool} has no matching event`)
-    return { ...event }
+    return providerUpcoming(event)
   }
   if (tool === "search_calendar_events") {
-    return { events: structuredClone(state.upcoming[alias]), count: state.upcoming[alias].length, has_more: false }
+    return { events: state.upcoming[alias].map(providerUpcoming), count: state.upcoming[alias].length, has_more: false }
   }
   if (tool === "list_folder_meetings") {
     const account = readAccount(alias, state)
@@ -930,12 +958,12 @@ function readTool(tool: string, args: Readonly<Record<string, unknown>>, alias: 
   if (tool === "get_meeting_by_calendar_id") {
     const event = state.upcoming[alias].find((entry) => entry.calendar_id === args["calendar_id"])
     if (event === undefined) throw new Error("UNAVAILABLE: fixture get_meeting_by_calendar_id has no matching event")
-    return { ...event }
+    return providerUpcoming(event)
   }
   if (tool === "resolve_calendar_link") {
     const event = state.upcoming[alias].find((entry) => typeof args["url"] === "string" && (args["url"].includes(entry.calendar_id) || args["url"].includes("fixture-calendar")))
     if (event === undefined) throw new Error("UNAVAILABLE: fixture resolve_calendar_link has no matching event")
-    return { ...event }
+    return providerUpcoming(event)
   }
   if (tool === "resolve_share_link") {
     const url = typeof args["url"] === "string" ? args["url"] : ""
@@ -1065,36 +1093,104 @@ function expectedCallbacks(): ExpectedFixtureCallbacks {
   })
 }
 
-function fixtureReturnProblem(returned: unknown, expected: ExpectedFixtureData): string | undefined {
-  if (!isTrustedSyntheticFixture(returned)) return "the factory did not return a trusted syntheticProviderFixture value"
-  if (returned.plugin !== expected.plugin) return `the factory returned plugin ${JSON.stringify(returned.plugin)} instead of ${JSON.stringify(expected.plugin)}`
-  for (const field of ["accounts", "state", "inputs", "expectedEffects"] as const) {
-    if (canonicalJson(returned[field]) !== canonicalJson(expected[field])) {
-      return `the factory returned ${field} that differs from the pre-factory expectation`
+const FIXTURE_REQUIRED_KEYS = ["accounts", "expectedEffects", "inputs", "kind", "plugin", "state"] as const
+const FIXTURE_OPTIONAL_KEYS = ["mcpStatus", "options"] as const
+
+function frozenPublicProblem(value: unknown, where: string, active = new Set<object>()): string | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return undefined
+  if (typeof value === "number") return Number.isFinite(value) ? undefined : `${where} contains a non-finite number`
+  if (typeof value !== "object") return `${where} is not frozen JSON data`
+  if (active.has(value)) return `${where} contains a cycle`
+  if (!Object.isFrozen(value)) return `${where} is not frozen`
+  active.add(value)
+  const array = Array.isArray(value)
+  const prototype = Object.getPrototypeOf(value)
+  if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
+    return `${where} has an unexpected prototype`
+  }
+  const keys = Reflect.ownKeys(value)
+  if (array) {
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length")
+    const length = lengthDescriptor !== undefined && "value" in lengthDescriptor ? lengthDescriptor.value : undefined
+    if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0) return `${where} has an invalid array length`
+    if (lengthDescriptor?.writable !== false || lengthDescriptor.configurable !== false || lengthDescriptor.enumerable !== false) {
+      return `${where} has a mutable or enumerable array length`
+    }
+    if (keys.length !== length + 1) return `${where} has unexpected extra array fields`
+    for (let index = 0; index < length; index++) {
+      const key = String(index)
+      if (!keys.includes(key)) return `${where} has a sparse array hole at ${index}`
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)
+      if (descriptor === undefined || descriptor.configurable || !descriptor.enumerable || descriptor.writable || !("value" in descriptor)) {
+        return `${where}[${index}] is not an enumerable frozen data property`
+      }
+      const problem = frozenPublicProblem(descriptor.value, `${where}[${index}]`, active)
+      if (problem !== undefined) return problem
+    }
+  } else {
+    for (const key of keys) {
+      if (typeof key !== "string") return `${where} has a symbol field`
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)
+      if (descriptor === undefined || descriptor.configurable || !descriptor.enumerable || descriptor.writable || !("value" in descriptor)) {
+        return `${where}.${key} is not an enumerable frozen data property`
+      }
+      const problem = frozenPublicProblem(descriptor.value, `${where}.${key}`, active)
+      if (problem !== undefined) return problem
     }
   }
-  if (returned.uncertain !== undefined) return "the factory returned an uncertain declaration that the fixture did not declare"
-  const extended = returned as SyntheticProviderFixture & { readonly options?: unknown; readonly mcpStatus?: unknown }
-  if (Object.hasOwn(extended, "options") && canonicalJson(extended.options) !== canonicalJson(expected.options)) {
-    return "the factory returned options that differ from the pre-factory expectation"
+  active.delete(value)
+  return undefined
+}
+
+function fixtureReturnProblem(returned: unknown, expected: ExpectedFixtureData): string | undefined {
+  if (typeof returned !== "object" || returned === null || Array.isArray(returned)) return "the factory did not return an object fixture value"
+  const ownKeys = Reflect.ownKeys(returned)
+  if (ownKeys.some((key) => typeof key !== "string")) return "the factory returned symbol fields"
+  const keys = ownKeys as string[]
+  const allowed = new Set<string>([...FIXTURE_REQUIRED_KEYS, ...FIXTURE_OPTIONAL_KEYS])
+  if (keys.includes("uncertain")) return "the factory returned an uncertain declaration that the fixture did not declare"
+  for (const key of keys) {
+    if (!allowed.has(key)) return `the factory returned unexpected field ${JSON.stringify(key)}`
   }
-  if (Object.hasOwn(extended, "mcpStatus") && canonicalJson(extended.mcpStatus) !== canonicalJson(expected.mcpStatus)) {
-    return "the factory returned mcpStatus that differs from the pre-factory expectation"
+  for (const key of FIXTURE_REQUIRED_KEYS) {
+    if (!keys.includes(key)) return `the factory returned no ${key} field`
+  }
+  const descriptorProblem = frozenPublicProblem(returned, "fixture")
+  if (descriptorProblem !== undefined) return descriptorProblem
+  const read = (key: string): unknown => Object.getOwnPropertyDescriptor(returned, key)?.value
+  if (read("kind") !== "synthetic-provider-fixture") return "the factory returned the wrong fixture kind"
+  if (read("plugin") !== expected.plugin) return `the factory returned plugin ${JSON.stringify(read("plugin"))} instead of ${JSON.stringify(expected.plugin)}`
+  for (const field of ["accounts", "state", "inputs", "expectedEffects"] as const) {
+    if (!isDeepStrictEqual(read(field), expected[field])) return `the factory returned ${field} that differs from the pre-factory expectation`
+  }
+  for (const field of FIXTURE_OPTIONAL_KEYS) {
+    if (keys.includes(field) && !isDeepStrictEqual(read(field), expected[field])) {
+      return `the factory returned ${field} that differs from the pre-factory expectation`
+    }
   }
   return undefined
 }
 
-// The pinned public fixture exposes only data; the contract retains these callbacks from the exact spec object we
-// froze, so their identity and declarations are checked here after the factory returns.
-function fixtureCallbackProblem(spec: ExtendedFixtureSpec, expectedCallbacks: ExpectedFixtureCallbacks): string | undefined {
-  if (spec.answerAsk !== expectedCallbacks.answerAsk) return "the pre-factory answerAsk callback changed before the factory returned"
-  if (spec.mcp?.call !== expectedCallbacks.mcpCall) return "the pre-factory mcp.call callback changed before the factory returned"
-  if (canonicalJson(spec.mcp?.tools) !== canonicalJson(expectedCallbacks.mcpTools)) return "the pre-factory MCP tool declarations changed before the factory returned"
+// The pinned public fixture exposes only data. The contract retains the callbacks from the exact frozen spec object
+// this module passed, so the original spec references, declarations and data are checked after the factory returns.
+function fixtureSpecProblem(spec: ExtendedFixtureSpec, expected: ExpectedFixtureData, callbacks: ExpectedFixtureCallbacks): string | undefined {
+  if (!Object.isFrozen(spec) || !Object.isFrozen(spec.state) || !Object.isFrozen(spec.inputs) || !Object.isFrozen(spec.expectedEffects) || !Object.isFrozen(spec.mcp)) {
+    return "the pre-factory spec was not frozen before the factory received it"
+  }
+  if (spec.plugin !== expected.plugin) return "the pre-factory plugin identity changed before the factory returned"
+  if (!isDeepStrictEqual(spec.accounts, expected.accounts)) return "the pre-factory accounts changed before the factory returned"
+  if (!isDeepStrictEqual(spec.state, expected.state)) return "the pre-factory state changed before the factory returned"
+  if (!isDeepStrictEqual(spec.inputs, expected.inputs)) return "the pre-factory inputs changed before the factory returned"
+  if (!isDeepStrictEqual(spec.expectedEffects, expected.expectedEffects)) return "the pre-factory expectedEffects changed before the factory returned"
+  if (spec.answerAsk !== callbacks.answerAsk) return "the pre-factory answerAsk callback changed before the factory returned"
+  if (spec.mcp?.call !== callbacks.mcpCall) return "the pre-factory mcp.call callback changed before the factory returned"
+  if (!isDeepStrictEqual(spec.mcp?.tools, callbacks.mcpTools)) return "the pre-factory MCP tool declarations changed before the factory returned"
   return undefined
 }
 
 /**
- * Build the trusted fixture with any matching public `syntheticProviderFixture` factory. Passing a newer contract's
+ * Build the fixture with any matching public `syntheticProviderFixture` factory. The supplied factory is called once
+ * with the frozen spec as its sole argument, and its matching module owns the trust check. Passing a newer contract's
  * factory keeps the fixture identity that its `runConformance` consumes, while the pinned v0.8.3 factory ignores the
  * optional newer-kit controls. The controls are opt-in: no authority options are added by default.
  */
@@ -1126,9 +1222,9 @@ export function createFixture(
     throw new Error("SYNTHETIC_FIXTURE_INVALID: the pre-factory spec was not frozen before the factory received it")
   }
   const returned = factory(spec)
-  const callbackProblem = fixtureCallbackProblem(spec, callbacks)
-  if (callbackProblem !== undefined) {
-    throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${callbackProblem}. Next step: return the public syntheticProviderFixture value for this spec unchanged.`)
+  const specProblem = fixtureSpecProblem(spec, expected, callbacks)
+  if (specProblem !== undefined) {
+    throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${specProblem}. Next step: do not mutate the spec passed to syntheticProviderFixture.`)
   }
   const problem = fixtureReturnProblem(returned, expected)
   if (problem !== undefined) {

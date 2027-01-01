@@ -181,27 +181,42 @@ not model this plugin's MCP server status and credential connection shape. Actua
 
 `test/conformance/synthetic-fixture.ts` exports `createFixture(factory = syntheticProviderFixture, controls?)` (and an
 opt-in controls-only overload) and the trusted `wisprflowSyntheticFixture`. The fixture is built only through the
-public `syntheticProviderFixture` factory, and a caller may inject the matching public factory so the fixture and
-`runConformance` share one trusted identity. Before calling the factory, `createFixture` captures a deep-frozen,
-independent full expectation of the fixture data, callbacks and MCP declarations; freezes the spec it hands over; and
-after the factory returns rejects a non-trusted, mismatched, zero-input, plain, callback-changed or undeclared
-uncertain result. Newer-kit `options` and `mcpStatus` controls are opt-in: they are omitted by default, authority
-options (`access`, `accounts`, `allowUntestedHost`, `execution`) are refused, and the pinned v0.8.3 factory ignores
-the extra fields without widening permissions. The synthetic state holds two independent accounts, `work` and
-`personal`, with notes, folders, folder membership, series rules, meetings, upcoming events and Scratchpad notes.
+public `syntheticProviderFixture` factory, and a caller may pass the matching public factory as the sole argument once
+so the fixture and `runConformance` share that module's trusted identity; the matching module owns the trust check, so
+a genuinely separate clean or instrumented graph is accepted. Before invoking the factory, `createFixture` captures a
+deep-frozen independent expectation of the public data, original callback references and MCP declarations, and freezes
+the spec it hands over. After the factory returns, it checks the spec's original references and data are intact, then
+checks the returned fixture's exact own data descriptors and recursively frozen public contents, including rejecting
+extra fields, symbols, accessors, mutable or undefined data, callbacks changed on the spec, and undeclared `uncertain`.
+Newer-kit `options` and `mcpStatus` default to `{}` and are accepted only when their frozen public values match the
+expected controls (absent fields remain accepted for the pinned v0.8.3 factory). The pinned public fixture exposes
+only data, so `createFixture` does not claim to inspect hidden adapters retained in another module's private WeakMap.
+`test/unit/synthetic-fixture.test.ts` proves that boundary separately with clean and disposable instrumented copies of
+the exact kit distribution in a temporary directory: the instrumented copy exports only in that disposable copy its
+own `serializeSyntheticFixture`, and the test compares the actual retained serialized data, MCP tool declarations and
+adapter references against the pre-factory originals, exercises the real `answerAsk` and `mcp.call` callbacks, and
+proves the combined fixture-plus-observation proof fails when callbacks, tools, uncertainty or ownership are
+substituted while the original spec stays intact. Authority options (`access`, `accounts`, `allowUntestedHost`,
+`execution`) are refused, and the pinned v0.8.3 factory ignores the extra newer-kit fields without widening
+permissions. The synthetic state holds two independent accounts, `work` and `personal`, with notes, folders, folder
+membership, series rules, meetings with series identities, upcoming events and Scratchpad notes.
 `WISPRFLOW_MCP_TOOLS` lists all 26 vendor tools and marks exactly the eight manifest mutation tools as mutating.
 Sixteen independent `expectedEffects` entries cover all eight action commits and all eight raw MCP mutations with an
 exact operation, account, target and before/after transition. Mutations require an existing meeting or calendar target
-owned by the calling alias, so foreign-account and unknown targets are refused without an effect.
+owned by the calling alias, so foreign-account and unknown targets are refused without an effect; `remove_all` removes
+only meetings of the selected series and preserves unrelated folder members, and notes edits preserve literal Markdown
+replacement metacharacters such as `$&` and `$$`.
 
 `test/conformance/fixture-host.ts` exposes the same adapter as a provider `Host` and records every ordered call attempt
-before dispatch, including refused attempts and explicit `null` input, separately from the effects the adapter records
-only when state changed. `test/unit/synthetic-fixture.test.ts` checks the trusted factory identity and immutable
-pre-factory expectation across independent instances, opt-in controls, 26 tool classifications, the 16 expected
-effects, every action commit and raw mutation through the adapter with independent result/effect/state checks,
-caller-value preservation, personal isolation, no-op attempt/effect separation, wrong aliases, foreign servers,
-unknown tools, extra arguments, foreign/unknown meeting and calendar targets, wrong payloads and negative
-effect/state controls. `test/host/synthetic-fixture.test.ts` byte-checks the packed `dist/index.js` entry
+before dispatch, including refused attempts before and after an applied write and explicit `null` input, separately
+from the effects the adapter records only when state changed. `test/unit/synthetic-fixture.test.ts` checks the trusted
+factory identity and immutable pre-factory expectation across independent instances, separate-graph adapter
+observation and substitution controls, opt-in controls, 26 tool classifications, the 16 expected effects, every
+action commit and raw mutation through the adapter with independent result/effect/state checks, caller-value
+preservation including literal Markdown metacharacters, personal isolation, no-op attempt/effect separation, series
+`remove_all` scope, wrong aliases, foreign servers, unknown tools, extra arguments, foreign/unknown meeting and
+calendar targets, wrong payloads, negative effect/state controls, and complete state at every refused host attempt.
+`test/host/synthetic-fixture.test.ts` byte-checks the packed `dist/index.js` entry
 (`sha256:3e38ee98591db9e9e512694be6856379fb385f528d84371e06eadc3a0dcabafe`) and the `dist/answer.js` formatter
 (`sha256:ae31a8f778b1fc0f01e5b67525d6a8c3e0445db75db1f6b3edd9a4337278db69`), then drives the built entry in the
 embedded OpenCode 2.6.7 host over the real RPC and permission doors. Its permission responder asserts every exact
@@ -211,13 +226,14 @@ objects with negative controls for wrong fields and wrong rename and series-remo
 action preview writes nothing, a declined ask or deny rule makes zero provider attempts, an approved ask runs one
 exact ordered write trace and effect, a completed plan replay returns the same answer with zero additional attempts or
 effects, and personal state is isolated. They also exercise the eight raw MCP mutation wrappers through the contract's
-registered guard and real host ask/approval/decline prompts, validate dynamic `accounts_add` and `accounts_remove`
-across fresh permission sessions, full alias lists, status state, real host MCP registrations and durable host
-reopens, and prove nonempty filtered `events_list` pages preserve the original `since` filter and continue across
-fresh host restarts, with a terminal cursor still valid after a wrong-owner rejection (`ACCOUNT_MISMATCH`) and separate
-wrong-alias (`CURSOR_INVALID`) refusals making zero provider searches. The cursor test also renders the structured UTC
-event through the checked `./answer` entry to retain the local-time display and the structured `occurredAtUtc` field
-from #74.
+registered guard and real host ask/approval/decline prompts; validate fresh declined and approved `accounts_add` and
+`accounts_remove` asks, checking no dynamic storage or host registration exists before approval, then complete alias
+lists, status state, real host MCP registrations, persisted dynamic storage and durable host reopens after add, each
+refusal including removal, and removal; and prove nonempty filtered `events_list` pages carry the exact original
+`since`/window search bounds and continue across fresh host restarts, with exact complete state and attempt snapshots
+at each wrong-alias/owner refusal, exact terminal response and decoded bound cursor identity. The cursor test also
+renders the structured UTC event through the checked `./answer` entry to retain the local-time display and the
+structured `occurredAtUtc` field from #74.
 
 Pinned plugin-contract v0.8.3 has no newer-kit `options`/`mcpStatus` fields and no model-free activation for the
 generic `runConformance`/`t1` worker. These direct fixture and embedded-host tests do not run that worker or claim a
@@ -229,7 +245,7 @@ follows:
 |---|---|---|---|
 | `T1.synthetic-fixture` x 1 | provider fixture | `test/unit/synthetic-fixture.test.ts` trusted factory and `test/host/synthetic-fixture.test.ts` byte-checked host run | not run through pinned worker |
 | `T1.cursor-persistence` x 1 | `events_list` | `test/host/synthetic-fixture.test.ts` filtered nonempty pages across restart, terminal cursor after owner rejection, wrong alias/owner zero-attempt refusals, no lost ids | not run through pinned worker |
-| `T1.rpc-confirmation` x 1 | `accounts_remove` | `test/host/synthetic-fixture.test.ts` dynamic add, declined and approved remove, full listings, status state, host registrations, durable reopens and sibling identities | not run through pinned worker |
+| `T1.rpc-confirmation` x 1 | `accounts_remove` | `test/host/synthetic-fixture.test.ts` declined and approved add and remove, persisted storage and host registrations before approval and after refusals, durable reopens, full listings, status state and sibling identities | not run through pinned worker |
 | `T1.rpc-confirmation` x 1 | `commit_notes_append` | `test/host/synthetic-fixture.test.ts` preview, declined ask, deny rule, approved ask and exact effect/state | not run through pinned worker |
 | `T1.rpc-confirmation` x 1 | `commit_notes_edit` | `test/host/synthetic-fixture.test.ts` preview, declined ask, deny rule, approved ask and exact effect/state | not run through pinned worker |
 | `T1.rpc-confirmation` x 1 | `commit_folder_create` | `test/host/synthetic-fixture.test.ts` preview, declined ask, deny rule, approved ask and exact effect/state | not run through pinned worker |

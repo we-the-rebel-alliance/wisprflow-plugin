@@ -4,6 +4,11 @@
 // wrong-operation, wrong-target and stale state claims. The pinned v0.8.3 generic worker is not run here.
 import "../support/data-home.ts"
 import assert from "node:assert/strict"
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { test } from "node:test"
 import {
   isTrustedSyntheticFixture,
@@ -95,7 +100,7 @@ function resultProblems(
     } else {
       expect(answer["replaced"] === String(args["old_text"]).length, "edit replaced count differs from old_text")
       expect(answer["written"] === String(args["new_text"]).length, "edit written count differs from new_text")
-      expect(afterNotes === beforeNotes.replace(String(args["old_text"]), String(args["new_text"])), "edit state differs from the replacement")
+      expect(afterNotes === beforeNotes.replace(String(args["old_text"]), () => String(args["new_text"])), "edit state differs from the replacement")
     }
   } else if (tool === "create_folder") {
     expect(answer["outcome"] === "ok", "create_folder result lacks outcome ok")
@@ -245,12 +250,12 @@ test("createFixture rejects mismatched, zero-input, plain and uncertain factorie
     [
       "plain object",
       () => ({ ...wisprflowSyntheticFixture }) as SyntheticProviderFixture,
-      /trusted/
+      /frozen/
     ],
     [
       "no value",
       () => undefined as unknown as SyntheticProviderFixture,
-      /trusted/
+      /object fixture value/
     ],
     [
       "undeclared uncertain",
@@ -260,6 +265,51 @@ test("createFixture rejects mismatched, zero-input, plain and uncertain factorie
   ]
   for (const [label, factory, pattern] of rejected) {
     assert.throws(() => createFixture(factory), pattern, label)
+  }
+  const descriptorMutations: readonly [string, (value: SyntheticProviderFixture) => unknown][] = [
+    ["null accounts", (value) => Object.freeze({ ...value, accounts: null })],
+    [
+      "hidden uncertain",
+      (value) => {
+        const copy = { ...value }
+        Object.defineProperty(copy, "uncertain", { value: Object.freeze({ method: "extra" }) })
+        return Object.freeze(copy)
+      }
+    ],
+    ["extra field", (value) => Object.freeze({ ...value, extra: null })],
+    [
+      "symbol field",
+      (value) => {
+        const copy = { ...value }
+        Object.defineProperty(copy, Symbol("extra"), { value: true })
+        return Object.freeze(copy)
+      }
+    ],
+    ["extra undefined", (value) => Object.freeze({ ...value, uncertain: undefined })],
+    ["mutable state", (value) => Object.freeze({ ...value, state: { ...value.state } })],
+    ["nested undefined", (value) => Object.freeze({ ...value, inputs: Object.freeze({ ...value.inputs, extra: undefined }) })],
+    [
+      "accessor",
+      (value) => {
+        const copy = { ...value }
+        Object.defineProperty(copy, "plugin", { get: () => manifest.plugin.name, enumerable: true })
+        return Object.freeze(copy)
+      }
+    ],
+    ["wrong kind", (value) => Object.freeze({ ...value, kind: "replacement" })],
+    ["wrong options", (value) => Object.freeze({ ...value, options: Object.freeze({ unrelated: true }) })],
+    ["wrong mcpStatus", (value) => Object.freeze({ ...value, mcpStatus: Object.freeze({ unrelated: true }) })]
+  ]
+  for (const [label, mutate] of descriptorMutations) {
+    assert.throws(
+      () =>
+        createFixture((spec) => {
+          const value = syntheticProviderFixture(spec)
+          return mutate(value) as SyntheticProviderFixture
+        }),
+      /SYNTHETIC_FIXTURE_INVALID/,
+      label
+    )
   }
   for (const mutate of [
     (spec: SyntheticProviderFixtureSpec) => {
@@ -513,6 +563,66 @@ test("the adapter preserves caller values, isolates personal routing and separat
   assert.equal(canonicalJson(repeated.state), canonicalJson(createFixtureState()), "the no-op left state unchanged")
 })
 
+test("notes edits preserve literal Markdown replacement metacharacters", async () => {
+  const initial = createFixtureState()
+  const before = initial.accounts.work.notes["fixture-meeting-01"] ?? ""
+  const newText = "Literal $& and $$ and $1 and $` and $' end"
+  const call = await callAdapter("edit_meeting_notes", {
+    meeting_id: "fixture-meeting-01",
+    old_text: "Fixture meeting one",
+    new_text: newText
+  })
+  const expected = before.replace("Fixture meeting one", () => newText)
+  assert.equal(call.state.accounts.work.notes["fixture-meeting-01"], expected)
+  assert.match(expected, /Literal \$& and \$\$ and \$1 and \$` and \$' end/)
+  assert.deepEqual(call.result, { outcome: "ok", meeting_id: "fixture-meeting-01", replaced: 19, written: newText.length })
+  assert.deepEqual(call.effects, [
+    {
+      operation: "wisprflow.edit_meeting_notes",
+      account: "work",
+      target: "fixture-meeting-01",
+      detail: { tool: "edit_meeting_notes" }
+    }
+  ])
+  assert.deepEqual(call.state.accounts.personal, initial.accounts.personal)
+})
+
+test("series remove_all removes only the selected series and keeps unrelated folder meetings", async () => {
+  const added = await callAdapter("add_meeting_to_folder", { meeting_id: "fixture-meeting-01", folder_id: "fol-01" })
+  assert.deepEqual(added.state.accounts.work.folder_members["fol-01"], ["fixture-meeting-01", "fixture-meeting-03", "fixture-meeting-04"])
+  const before = structuredClone(added.state)
+  const removedAll = await callAdapter("stop_adding_series_to_folder", { rule_id: "rule-01", past_meetings: "remove_all" }, { state: added.state })
+  assert.deepEqual(removedAll.result, {
+    stopped: true,
+    rule_id: "rule-01",
+    folder_id: "fol-01",
+    scope: "from_this",
+    starts_from: "2026-01-01T00:00:00Z",
+    removed_count: 2,
+    unchecked_count: 0
+  })
+  const expectedWork = structuredClone(before.accounts.work)
+  expectedWork.rules = []
+  expectedWork.folder_members["fol-01"] = ["fixture-meeting-01"]
+  assert.deepEqual(removedAll.state.accounts.work, expectedWork, "remove_all changed only the selected series membership and rule")
+  assert.deepEqual(removedAll.state.accounts.personal, before.accounts.personal)
+  assert.deepEqual(removedAll.state.meetings, before.meetings)
+  assert.deepEqual(removedAll.state.upcoming, before.upcoming)
+  assert.deepEqual(removedAll.state.scratchpad, before.scratchpad)
+  assert.deepEqual(removedAll.effects, [
+    {
+      operation: "wisprflow.stop_adding_series_to_folder",
+      account: "work",
+      target: "rule-01",
+      detail: { tool: "stop_adding_series_to_folder" }
+    }
+  ])
+
+  const removedAdded = await callAdapter("stop_adding_series_to_folder", { rule_id: "rule-01", past_meetings: "remove_added" })
+  assert.equal((removedAdded.result as Record<string, unknown>)["removed_count"], 1)
+  assert.deepEqual(removedAdded.state.accounts.work.folder_members["fol-01"], ["fixture-meeting-04"], "remove_added removes only meetings the rule added")
+})
+
 test("the effect and state-check helpers catch missing, double, wrong and stale claims", async () => {
   const initial = createFixtureState()
   const call = await callAdapter("rename_folder", WISPRFLOW_RAW_MUTATION_ARGUMENTS["rename_folder"] ?? {})
@@ -547,7 +657,7 @@ test("the fixture answerAsk approves ordinary, approval, repeat and uncertain pr
 })
 
 
-test("the fixture host records every ordered attempt, refused and wrong-alias calls, and preserves explicit null input", async () => {
+test("the fixture host records every ordered attempt, refused calls before and after a write, and explicit null input", async () => {
   const fixture = createFixtureHost()
   const tools = await fixture.host.tools()
   const tool = (id: string) => {
@@ -556,15 +666,53 @@ test("the fixture host records every ordered attempt, refused and wrong-alias ca
     return found
   }
   const call = (id: string, input: unknown) => tool(id).execute(input, {})
+  const initialState = structuredClone(fixture.state)
+
   await call("wisprflow-work_search_meetings", {})
+  assert.deepEqual(fixture.state, initialState)
   await assert.rejects(() => call("wisprflow-work_add_to_meeting_notes", { meeting_id: "fixture-personal-01", text: "Foreign meeting" }), /UNAVAILABLE:/)
+  assert.deepEqual(fixture.state, initialState, "the foreign-meeting refusal left the complete state unchanged")
+  assert.deepEqual(fixture.effects, [])
   await assert.rejects(
     () => call("wisprflow-personal_add_to_meeting_notes", { meeting_id: "fixture-meeting-01", text: "Foreign meeting" }),
     /UNAVAILABLE:/
   )
+  assert.deepEqual(fixture.state, initialState, "the wrong-alias refusal left the complete state unchanged")
+  assert.deepEqual(fixture.effects, [])
   await assert.rejects(() => call("wisprflow-work_search_meetings", null), /UNAVAILABLE:/)
+  assert.deepEqual(fixture.state, initialState, "the null-input refusal left the complete state unchanged")
+  assert.deepEqual(fixture.effects, [])
   await assert.rejects(() => call("wisprflow-work_rename_folder", { folder_id: "missing-folder", name: "Wrong target" }), /UNAVAILABLE:/)
+  assert.deepEqual(fixture.state, initialState, "the missing-folder refusal left the complete state unchanged")
+  assert.deepEqual(fixture.effects, [])
+
   await call("wisprflow-work_rename_folder", { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" })
+  const afterWriteState = structuredClone(fixture.state)
+  const expectedWriteState = structuredClone(initialState)
+  const writtenFolder = expectedWriteState.accounts.work.folders[0]
+  if (writtenFolder === undefined) throw new Error("the fixture folder is missing")
+  writtenFolder.name = "Fixture Pilot Renamed Trace"
+  assert.deepEqual(afterWriteState, expectedWriteState, "the write changed exactly the target folder and no other state")
+  assert.deepEqual(fixture.effects, [
+    {
+      alias: "work",
+      tool: "rename_folder",
+      input: { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" },
+      effect: {
+        operation: "wisprflow.rename_folder",
+        account: "work",
+        target: "fol-01",
+        detail: { tool: "rename_folder" }
+      }
+    }
+  ])
+
+  await assert.rejects(
+    () => call("wisprflow-work_add_to_meeting_notes", { meeting_id: "fixture-meeting-unknown", text: "Refused after write" }),
+    /UNAVAILABLE:/
+  )
+  assert.deepEqual(fixture.state, afterWriteState, "the refusal after the write left the complete state unchanged")
+  assert.equal(fixture.effects.length, 1, "the refusal after the write recorded no effect")
 
   assert.deepEqual(
     fixture.calls,
@@ -608,9 +756,17 @@ test("the fixture host records every ordered attempt, refused and wrong-alias ca
         tool: "rename_folder",
         input: { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" },
         ok: true
+      },
+      {
+        alias: "work",
+        server: "wisprflow-work",
+        tool: "add_to_meeting_notes",
+        input: { meeting_id: "fixture-meeting-unknown", text: "Refused after write" },
+        ok: false,
+        error: "UNAVAILABLE: fixture work has no meeting fixture-meeting-unknown"
       }
     ],
-    "the host traces every ordered attempt with refusals and explicit null preserved"
+    "the host traces every ordered attempt with refusals before and after the write and explicit null preserved"
   )
   assert.equal(fixture.calls[3]?.input, null, "an explicit null input is not rewritten as an empty object")
   assert.deepEqual(
@@ -619,7 +775,269 @@ test("the fixture host records every ordered attempt, refused and wrong-alias ca
     "search attempts keep the same ordered inputs including null"
   )
   assert.equal(fixture.effects.length, 1, "only the one successful change recorded an effect")
-  assert.deepEqual(fixture.effects[0]?.input, { folder_id: "fol-01", name: "Fixture Pilot Renamed Trace" })
   assert.equal(fixture.state.accounts.work.folders[0]?.name, "Fixture Pilot Renamed Trace")
   assert.equal(fixture.state.accounts.personal.folders[0]?.name, "Fixture Personal")
+})
+
+interface ObservedSerialized {
+  readonly plugin: string
+  readonly accounts: readonly unknown[]
+  readonly state: Readonly<Record<string, unknown>>
+  readonly inputs: Readonly<Record<string, unknown>>
+  readonly expectedEffects: Readonly<Record<string, unknown>>
+  readonly mcpTools: readonly unknown[]
+  readonly hasFetch: boolean
+  readonly hasAnswerAsk: boolean
+  readonly hasMcp: boolean
+  readonly hasMcpCall: boolean
+}
+
+interface ObservedFixture {
+  readonly serialized: ObservedSerialized
+  readonly adapters: Readonly<Record<string, unknown>>
+}
+
+function fixtureReference(spec: SyntheticProviderFixtureSpec): { readonly serialized: ObservedSerialized; readonly adapters: Readonly<Record<string, unknown>> } {
+  return {
+    serialized: {
+      plugin: spec.plugin,
+      accounts: structuredClone(spec.accounts ?? []),
+      state: structuredClone(spec.state ?? {}),
+      inputs: structuredClone(spec.inputs ?? {}),
+      expectedEffects: structuredClone(spec.expectedEffects ?? {}),
+      mcpTools: structuredClone(spec.mcp?.tools ?? []),
+      hasFetch: spec.fetch !== undefined,
+      hasAnswerAsk: spec.answerAsk !== undefined,
+      hasMcp: spec.mcp !== undefined,
+      hasMcpCall: spec.mcp?.call !== undefined
+    },
+    adapters: {
+      ...(spec.fetch === undefined ? {} : { fetch: spec.fetch }),
+      ...(spec.answerAsk === undefined ? {} : { answerAsk: spec.answerAsk }),
+      ...(spec.mcp?.call === undefined ? {} : { mcpCall: spec.mcp.call })
+    }
+  }
+}
+
+test("separately loaded public factories prove real adapters, tools and substitution boundaries", async () => {
+  const require = createRequire(import.meta.url)
+  const contractDist = dirname(require.resolve("@we-the-rebel-alliance/plugin-contract/conformance"))
+  const scratchDirectories: string[] = []
+  const loadKit = async (label: string, instrument: boolean) => {
+    const scratch = mkdtempSync(join(tmpdir(), `wisprflow-contract-${label}-`))
+    scratchDirectories.push(scratch)
+    const copy = join(scratch, "dist")
+    cpSync(contractDist, copy, { recursive: true })
+    const chunks = join(copy, "chunks")
+    const files = readdirSync(chunks).filter((name) => name.endsWith(".js")).map((name) => join(chunks, name))
+    const entries = files.filter((file) => readFileSync(file, "utf8").includes("function serializeSyntheticFixture("))
+    assert.equal(entries.length, 1)
+    if (instrument) appendFileSync(entries[0] as string, "\nexport { serializeSyntheticFixture as observeRealFixture }\n")
+    const mod = (await import(pathToFileURL(join(copy, "conformance.js")).href)) as {
+      readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+      readonly isTrustedSyntheticFixture: (value: unknown) => boolean
+    }
+    const observe: ((fixture: unknown) => ObservedFixture) | undefined = instrument
+      ? ((await import(pathToFileURL(entries[0] as string).href)) as {
+          readonly observeRealFixture: (fixture: unknown) => ObservedFixture
+        }).observeRealFixture
+      : undefined
+    return { mod, observe }
+  }
+  const clean = await loadKit("clean", false)
+  const probe = await loadKit("probe", true)
+  try {
+    assert.notEqual(clean.mod.syntheticProviderFixture, syntheticProviderFixture)
+    assert.notEqual(probe.mod.syntheticProviderFixture, syntheticProviderFixture)
+    assert.ok(probe.observe !== undefined)
+
+    interface Invocation {
+      readonly calls: number[]
+      readonly spec: SyntheticProviderFixtureSpec
+      readonly answerAsk: SyntheticProviderFixtureSpec["answerAsk"]
+      readonly mcpCall: NonNullable<NonNullable<SyntheticProviderFixtureSpec["mcp"]>["call"]> | undefined
+      readonly tools: readonly unknown[]
+    }
+    const build = (
+      produce: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+    ): { readonly fixture: SyntheticProviderFixture; readonly invocation: Invocation } => {
+      let invocation: Invocation | undefined
+      const calls: number[] = []
+      const fixture = createFixture(function (spec: SyntheticProviderFixtureSpec) {
+        calls.push(arguments.length)
+        invocation = {
+          calls,
+          spec,
+          answerAsk: spec.answerAsk,
+          mcpCall: spec.mcp?.call,
+          tools: structuredClone(spec.mcp?.tools ?? [])
+        }
+        return produce(spec)
+      })
+      if (invocation === undefined) throw new Error("the factory was not called")
+      return { fixture, invocation }
+    }
+
+    const cleanBuilt = build((spec) => clean.mod.syntheticProviderFixture(spec))
+    assert.deepEqual(cleanBuilt.invocation.calls, [1], "the supplied factory is called once with one argument")
+    assert.equal(clean.mod.isTrustedSyntheticFixture(cleanBuilt.fixture), true)
+    assert.equal(isTrustedSyntheticFixture(cleanBuilt.fixture), false, "the matching module owns trust for a separate graph")
+    assert.equal(canonicalJson(cleanBuilt.fixture), canonicalJson(wisprflowSyntheticFixture))
+    assert.equal(cleanBuilt.invocation.answerAsk, wisprflowAnswerAsk)
+    assert.equal(cleanBuilt.invocation.mcpCall, callWisprFlowMcp)
+    assert.deepEqual(cleanBuilt.invocation.tools, WISPRFLOW_MCP_TOOLS)
+    assert.equal(Object.isFrozen(cleanBuilt.invocation.spec), true)
+    assert.throws(() => probe.observe?.(cleanBuilt.fixture), /SYNTHETIC_FIXTURE_UNTRUSTED/)
+
+    let probeReference: ReturnType<typeof fixtureReference> | undefined
+    const probeBuilt = build((spec) => {
+      probeReference = fixtureReference(spec)
+      return probe.mod.syntheticProviderFixture(spec)
+    })
+    assert.deepEqual(probeBuilt.invocation.calls, [1])
+    assert.equal(probe.mod.isTrustedSyntheticFixture(probeBuilt.fixture), true)
+    assert.equal(isTrustedSyntheticFixture(probeBuilt.fixture), false)
+    if (probeReference === undefined) throw new Error("the probe factory captured no reference")
+    const reference: ReturnType<typeof fixtureReference> = probeReference
+    const observeProbe: (fixture: unknown) => ObservedFixture = probe.observe
+    const observed: ObservedFixture = observeProbe(probeBuilt.fixture)
+    assert.deepEqual(observed.serialized, reference.serialized, "the real retained serialized data equals the pre-factory reference")
+    assert.equal(observed.adapters["answerAsk"], probeBuilt.invocation.answerAsk, "the real retained answerAsk is the original reference")
+    assert.equal(observed.adapters["mcpCall"], probeBuilt.invocation.mcpCall, "the real retained mcp.call is the original reference")
+    assert.deepEqual(Object.keys(observed.adapters).sort(), ["answerAsk", "mcpCall"])
+    assert.equal(observed.adapters["answerAsk"], wisprflowAnswerAsk)
+    assert.equal(observed.adapters["mcpCall"], callWisprFlowMcp)
+
+    const answerAsk = observed.adapters["answerAsk"] as typeof wisprflowAnswerAsk
+    assert.equal(await answerAsk({ action: `${manifest.plugin.name}.unknown_probe`, resources: ["unknown:*"], probe: "refusal" }), "deny")
+    assert.equal(await answerAsk({ action: `${manifest.plugin.name}.unknown_probe`, resources: ["unknown:*"], probe: "normal" }), "approve")
+    const mcpCall = observed.adapters["mcpCall"] as typeof callWisprFlowMcp
+    const contextFor = (state: FixtureState, effects: SyntheticEffectInput[]): SyntheticProviderContext => ({
+      state: state as unknown as Record<string, unknown>,
+      account: "work",
+      credentials: { work: "synthetic-wisprflow-work", personal: "synthetic-wisprflow-personal" },
+      recordEffect(effect) {
+        effects.push(effect)
+      }
+    })
+    const readState = createFixtureState()
+    const readEffects: SyntheticEffectInput[] = []
+    const readResult = await mcpCall(
+      { server: "wisprflow-work", account: "work", tool: "search_meetings", arguments: {} },
+      contextFor(readState, readEffects)
+    )
+    assert.ok(typeof readResult === "object" && readResult !== null)
+    assert.deepEqual(readState, createFixtureState())
+    assert.deepEqual(readEffects, [])
+    const refusedState = createFixtureState()
+    const refusedEffects: SyntheticEffectInput[] = []
+    await assert.rejects(
+      () =>
+        mcpCall(
+          { server: "unrelated-synthetic-server", account: "work", tool: "unknown_probe", arguments: {} },
+          contextFor(refusedState, refusedEffects)
+        ),
+      /UNAVAILABLE:/
+    )
+    assert.deepEqual(refusedState, createFixtureState())
+    assert.deepEqual(refusedEffects, [])
+    const writeState = createFixtureState()
+    const writeEffects: SyntheticEffectInput[] = []
+    const writeResult = await mcpCall(
+      { server: "wisprflow-work", account: "work", tool: "add_to_meeting_notes", arguments: { meeting_id: "fixture-meeting-01", text: "## Observed adapter" } },
+      contextFor(writeState, writeEffects)
+    )
+    assert.deepEqual(writeResult, { outcome: "ok", meeting_id: "fixture-meeting-01" })
+    assert.equal(writeState.accounts.work.notes["fixture-meeting-01"], "Fixture meeting one notes.\n## Observed adapter")
+    assert.deepEqual(writeEffects, [
+      {
+        operation: "wisprflow.add_to_meeting_notes",
+        account: "work",
+        target: "fixture-meeting-01",
+        detail: { tool: "add_to_meeting_notes" }
+      }
+    ])
+
+    const substitutionTrials: readonly [string, (spec: SyntheticProviderFixtureSpec, probeCall: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture, cleanCall: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture) => SyntheticProviderFixture][] = [
+      ["answerAsk callback", (spec) => probe.mod.syntheticProviderFixture({ ...spec, answerAsk: () => "approve" })],
+      [
+        "mcpCall callback",
+        (spec) =>
+          probe.mod.syntheticProviderFixture({
+            ...spec,
+            mcp: { tools: spec.mcp?.tools ?? [], call: async () => null }
+          })
+      ],
+      [
+        "tools declaration",
+        (spec) =>
+          probe.mod.syntheticProviderFixture({
+            ...spec,
+            mcp: { tools: [], ...(spec.mcp?.call === undefined ? {} : { call: spec.mcp.call }) }
+          })
+      ],
+      [
+        "uncertain declaration",
+        (spec) => probe.mod.syntheticProviderFixture({ ...spec, uncertain: { method: "commit_notes_append" } })
+      ],
+      [
+        "extra public field",
+        (spec) => Object.freeze({ ...probe.mod.syntheticProviderFixture(spec), extra: null }) as SyntheticProviderFixture
+      ],
+      ["ownership other module", (spec, _probeCall, cleanCall) => cleanCall(spec)],
+      ["public copy ownership", (spec) => Object.freeze({ ...probe.mod.syntheticProviderFixture(spec) }) as SyntheticProviderFixture]
+    ]
+    for (const [label, produce] of substitutionTrials) {
+      let invocation: Invocation | undefined
+      let created: SyntheticProviderFixture | undefined
+      let creationError: unknown
+      try {
+        created = createFixture(function (spec: SyntheticProviderFixtureSpec) {
+          invocation = {
+            calls: [arguments.length],
+            spec,
+            answerAsk: spec.answerAsk,
+            mcpCall: spec.mcp?.call,
+            tools: structuredClone(spec.mcp?.tools ?? [])
+          }
+          return produce(spec, probe.mod.syntheticProviderFixture, clean.mod.syntheticProviderFixture)
+        })
+      } catch (error) {
+        creationError = error
+      }
+      const recorded = invocation
+      assert.ok(recorded !== undefined, label)
+      assert.deepEqual(recorded.calls, [1], `${label} factory is called once with one argument`)
+      assert.equal(recorded.answerAsk, wisprflowAnswerAsk, `${label} left the original answerAsk callback intact`)
+      assert.equal(recorded.mcpCall, callWisprFlowMcp, `${label} left the original mcp.call callback intact`)
+      assert.deepEqual(recorded.tools, WISPRFLOW_MCP_TOOLS, `${label} left the original MCP tool declarations intact`)
+      assert.equal(Object.isFrozen(recorded.spec), true, `${label} original spec remains frozen`)
+      assert.notEqual(recorded.spec.answerAsk, undefined)
+      let combinedSurvived = false
+      if (creationError === undefined && created !== undefined) {
+        const ownedByProbe = probe.mod.isTrustedSyntheticFixture(created)
+        if (label === "ownership other module") {
+          assert.equal(clean.mod.isTrustedSyntheticFixture(created), true)
+          assert.equal(ownedByProbe, false)
+        } else if (label === "public copy ownership") {
+          assert.equal(ownedByProbe, false)
+        } else {
+          assert.equal(ownedByProbe, true)
+          if (ownedByProbe) {
+            const substituted: ObservedFixture = observeProbe(created)
+            const dataMatches: boolean = canonicalJson(substituted.serialized) === canonicalJson(reference.serialized)
+            const callbacksMatch: boolean =
+              substituted.adapters["answerAsk"] === recorded.answerAsk && substituted.adapters["mcpCall"] === recorded.mcpCall
+            combinedSurvived = dataMatches && callbacksMatch
+          }
+        }
+      }
+      assert.equal(combinedSurvived, false, `${label} must fail the combined fixture-plus-observation proof`)
+      if (label === "uncertain declaration" || label === "extra public field") {
+        assert.match(String(creationError), /SYNTHETIC_FIXTURE_INVALID/)
+      }
+    }
+  } finally {
+    for (const directory of scratchDirectories) rmSync(directory, { recursive: true, force: true })
+  }
 })
