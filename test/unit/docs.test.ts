@@ -251,6 +251,7 @@ test("the docs workflow builds the site and publishes it to Pages only from mast
     "github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')",
   )
   assert.equal(deploy.needs, "build")
+  assert.equal(deploy.steps?.[0]?.run, 'test "$GITHUB_REF" = refs/heads/master')
   assert.ok(deploy.steps?.some((step) => step.uses === "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346"))
 })
 

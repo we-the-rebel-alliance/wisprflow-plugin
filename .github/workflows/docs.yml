@@ -68,6 +68,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Actions expression comparisons ignore case. Check the exact branch before publishing.
+      - name: Require the exact master ref
+        run: test "$GITHUB_REF" = refs/heads/master
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
