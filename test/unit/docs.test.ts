@@ -201,8 +201,14 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
 
   const repoCheck = workflow.jobs?.["repo-check"]
   assert.ok(repoCheck !== undefined, "the repository standard is a job of its own")
-  assert.equal(repoCheck.uses, `${REUSABLE}/reusable-repository-check.yml@master`)
-  assert.deepEqual(repoCheck.with, { runner: "boxd-public", kind: "plugin" })
+  assert.equal(repoCheck.uses, "we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check-v2.yml@1d5cdcc4ce63e6419b3a53ed2f0ce13aa1f173d1")
+  assert.deepEqual(repoCheck.with, {
+    runner: "boxd-public",
+    kind: "plugin",
+    scripts_ref: "1d5cdcc4ce63e6419b3a53ed2f0ce13aa1f173d1",
+    check_site_assets: true,
+    check_llms: true,
+  })
 
   const ci = workflow.jobs?.ci
   assert.ok(ci !== undefined)

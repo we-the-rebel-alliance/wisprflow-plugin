@@ -1,0 +1,40 @@
+# wisprflow-plugin
+
+> OpenCode plugin for Wispr Flow: Notetaker meetings as events, transcripts, summaries, Scratchpad notes, folders, calendar events and contact details through Wispr Flow's own MCP tools, with one account alias for each OAuth session.
+
+## Start here
+
+- [Home](./): Overview, declarations and how a read works.
+- [Installation](getting-started/installation/): Install the plugin and sign in.
+- [Quick start](getting-started/quickstart/): Read your first meeting.
+
+## Guides
+
+- [Configuration](configuration/): Set options and access.
+- [Accounts](accounts/): Add a second account and keep aliases apart.
+- [Automations](automations/): Read meetings on a timer.
+- [Troubleshooting](guides/troubleshooting/): Fix a sign-in, account or cursor failure.
+
+## Reference
+
+- [Contract](reference/contract/): The plugin boundary, methods and host guarantees.
+- [Capabilities](capabilities/): Every read, pass-through tool, action, source and event.
+- [Errors](reference/errors/): Error codes and the next step.
+- [Security](reference/security/): What leaves the machine, what an event carries and local storage.
+
+## Development
+
+- [Architecture](development/architecture/): Layers, provider flow and OpenCode APIs.
+- [Testing and checks](development/testing/): Unit, host, pack and documentation checks.
+- [Release](development/release/): Tagged releases, tarball contents and checksums.
+
+## Skills and repository files
+
+- [Wispr Flow skill](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/skills/wisprflow/SKILL.md): Accounts, access, errors and the meeting read workflow.
+- [Wispr Flow meeting brief skill](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/skills/wisprflow-meeting-brief/SKILL.md): Meeting brief workflow from transcripts and notes.
+- [README](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/README.md): Repository overview, contract summary and answer formatter notes.
+- [Contributing](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/CONTRIBUTING.md): How to build, test and propose changes.
+- [Changelog](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/CHANGELOG.md): Release history.
+- [Licence](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/LICENSE): MIT licence text.
+- [Notice](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/NOTICE): Attribution notices.
+- [Agent instructions](https://github.com/we-the-rebel-alliance/wisprflow-plugin/blob/master/AGENTS.md): Repository rules for coding agents.
