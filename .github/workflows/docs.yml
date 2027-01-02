@@ -1,7 +1,8 @@
 name: docs
 
 # The `ci` workflow's `docs` job builds the site with `mkdocs build --strict` on every pull request. This workflow
-# publishes that site to GitHub Pages on a push to master. Turning Pages on is a repository setting, and the master's.
+# publishes that site to GitHub Pages on a push to master, including a change to this workflow, and on a manual run
+# from master. Turning Pages on is a repository setting, and the master's.
 #
 # Public repository: the jobs run on the org's `boxd-public` runner, named directly.
 
@@ -13,6 +14,7 @@ on:
       - "docs/**"
       - "mkdocs.yml"
       - "README.md"
+      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
@@ -58,7 +60,7 @@ jobs:
     runs-on: boxd-public
     timeout-minutes: 15
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       pages: write
       id-token: write

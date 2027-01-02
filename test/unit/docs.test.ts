@@ -221,7 +221,22 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
 })
 
 test("the docs workflow builds the site and publishes it to Pages only from master", () => {
-  const workflow = parse(read(".github/workflows/docs.yml")) as { readonly jobs?: Readonly<Record<string, Job>> }
+  const workflow = parse(read(".github/workflows/docs.yml")) as {
+    readonly on?: {
+      readonly push?: { readonly branches?: readonly string[]; readonly paths?: readonly string[] }
+      readonly workflow_dispatch?: unknown
+    }
+    readonly jobs?: Readonly<Record<string, Job>>
+  }
+  assert.deepEqual(workflow.on?.push?.branches, ["master"])
+  assert.deepEqual(workflow.on?.push?.paths, [
+    "docs/**",
+    "mkdocs.yml",
+    "README.md",
+    ".github/workflows/docs.yml",
+  ])
+  assert.ok("workflow_dispatch" in (workflow.on ?? {}), "the docs workflow can be run manually from master")
+
   const build = workflow.jobs?.build
   assert.ok(build !== undefined)
   assert.equal(build["runs-on"], "boxd-public")
@@ -231,7 +246,10 @@ test("the docs workflow builds the site and publishes it to Pages only from mast
 
   const deploy = workflow.jobs?.deploy
   assert.ok(deploy !== undefined)
-  assert.equal(deploy.if, "github.event_name == 'push' && github.ref == 'refs/heads/master'")
+  assert.equal(
+    deploy.if,
+    "github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')",
+  )
   assert.equal(deploy.needs, "build")
   assert.ok(deploy.steps?.some((step) => step.uses === "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346"))
 })
