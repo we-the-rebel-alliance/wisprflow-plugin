@@ -32,15 +32,16 @@ actions and six sources: `wisprflow.meetings`, `wisprflow.meetings.list`, `wispr
 
 ## How a read works
 
-```mermaid
-flowchart LR
-  A[Agent or automation] --> B[events_list]
-  B --> C[OpenCode MCP executor]
-  C --> D[Wispr Flow MCP server for the alias]
-  D --> E[search_meetings]
-  E --> F[Meeting events]
-  F --> G[Cursor]
-```
+The table reads as a numbered flow from the left node to the right node.
+
+| Step | From | To | Connection |
+| --- | --- | --- | --- |
+| 1 | Agent or automation | events_list | |
+| 2 | events_list | OpenCode MCP executor | |
+| 3 | OpenCode MCP executor | Wispr Flow MCP server for the alias | |
+| 4 | Wispr Flow MCP server for the alias | search_meetings | |
+| 5 | search_meetings | Meeting events | |
+| 6 | Meeting events | Cursor | |
 
 OpenCode owns the transport, the sign-in and the permission rule. Wispr Flow owns the tool inputs and results. The
 plugin declares the account, maps the answer and returns a page with a cursor. Action previews and results are kept
