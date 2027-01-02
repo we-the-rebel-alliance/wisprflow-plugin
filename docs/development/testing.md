@@ -1,10 +1,11 @@
 # Testing and checks
 
-CI calls the organisation's reusable plugin workflow on the public runner. Its `check` job runs the plugin's
-checks, `docs` builds this site with `mkdocs build --strict`, `actionlint` lints every workflow and `install` installs
-the pushed commit in OpenCode. A `pack` job runs `npm run test:pack`, a `docs` job proves the built site carries its own
-OpenMono and Inter faces and asks no font host, and a `brand` job runs the brand guard. The required status check, `ci`,
-needs them all.
+CI calls the organisation's reusable plugin workflow pinned at commit `9d8a2e4d7fd27c8d0ea1fe37dcd48f3c7fc96b4d` with
+`check_font_coverage: true` on the public runner. Its `check` job runs the plugin's checks, `docs` builds this site with
+`mkdocs build --strict` and proves it carries its own OpenMono and Inter faces and OFLs, the CSS code and text font
+variables and the absence of known external font hosts. `actionlint` lints every workflow and `install` installs the pushed
+commit in OpenCode. The `pack` job runs `npm run test:pack`, `brand` runs the brand guard and `repo-check` verifies
+repository standards. The `ci` job requires `plugin`, `pack`, `brand` and `repo-check` to pass.
 
 ## Locally
 
