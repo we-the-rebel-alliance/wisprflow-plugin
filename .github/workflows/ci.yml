@@ -1,17 +1,18 @@
 name: CI
 
-# The organisation's reusable plugin CI, called at a reviewed commit, runs the code gate: lint, the brand guard, typecheck, the
-# committed bundle, the unit, host and fixture tests, and plugin-kit's conformance and docs checks. It also installs the
-# pushed commit in OpenCode 2.6.7. Its actionlint job lints every workflow with `.github/actionlint.yaml`, which
-# declares the org runners.
+# The organisation's reusable plugin CI, called at commit `9d8a2e4d7fd27c8d0ea1fe37dcd48f3c7fc96b4d` with
+# `check_font_coverage: true`, runs the code gate: lint, typecheck, the committed bundle, the unit, host and
+# fixture tests, and plugin-kit's conformance and docs checks. Its `docs` job builds the site with `mkdocs build --strict`
+# and checks the OpenMono and Inter faces, OFLs, CSS font variables and known external font-host patterns.
+# It also installs the pushed commit in OpenCode 2.6.7. Its actionlint job generates a configuration
+# that declares the organisation's runner labels and lints the workflows.
 #
 # The required check is named exactly `ci` (decision 0011), and a called workflow's jobs report as
 # `<caller> / <callee>`, so the calling job is `plugin` and a top-level `ci` job needs it. `ci` compares every result,
 # so a failed or skipped job fails the check.
 #
-# The pack test is not part of the reusable check, which stops at `npm test`, so it stays a job of its own. The docs
-# job builds the site with `mkdocs build --strict` and proves it carries its own OpenMono and Inter faces, and the
-# brand job keeps the runtime and reading surface free of another product's name. `repo-check` runs the organisation's
+# The pack test runs in a separate job. The brand
+# job keeps the runtime and reading surface free of another product's name. `repo-check` runs the organisation's
 # repository standard (decision 0058). `ci` needs every job.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
@@ -42,11 +43,12 @@ concurrency:
 jobs:
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@b05dc2ef3d171ecce412b4bae157f82f879744ac
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9d8a2e4d7fd27c8d0ea1fe37dcd48f3c7fc96b4d
     with:
       runner: boxd-public
       install: true
       opencode-version: "2.6.7"
+      check_font_coverage: true
 
   # The packed tarball, installed and started in OpenCode 2.6.7. `npm run check` runs it after `npm test`, and the
   # reusable check does not, so this job keeps it in the gate.
@@ -64,41 +66,6 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run test:pack
-
-  # The site builds with the pinned docs tools, and the built site carries its own faces and asks no font host. Kept
-  # beside the reusable plugin workflow because it has unique checks: it proves the built site ships the self-hosted
-  # Inter face and its licence and declares Inter as the text font beside OpenMono as the code font.
-  docs:
-    name: docs
-    runs-on: boxd-public
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned docs tools
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/docs"
-          "$RUNNER_TEMP/docs/bin/pip" install --disable-pip-version-check -r docs/requirements.txt
-          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
-      - name: Build the site
-        run: mkdocs build --strict
-      - name: The site carries its faces and asks no font host
-        run: |
-          set -euo pipefail
-          for file in OpenMono-Regular.woff2 OpenMono-Italic.woff2 OpenMono-SemiBold.woff2 OpenMono-Bold.woff2; do
-            test -f "site/fonts/openmono/${file}"
-          done
-          test -f site/fonts/openmono/OFL.txt
-          test -f site/fonts/inter/InterVariable.woff2
-          test -f site/fonts/inter/OFL.txt
-          grep -q -- '--md-code-font: "OpenMono"' site/stylesheets/extra.css
-          grep -q -- '--md-text-font: "Inter"' site/stylesheets/extra.css
-          if grep -rIlE 'fonts\.googleapis\.com|fonts\.gstatic\.com' site; then
-            echo "the built site asks a font host" >&2
-            exit 1
-          fi
 
   # No tracked text file names another product of ours (principles#169).
   brand:
@@ -128,7 +95,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [plugin, pack, docs, brand, repo-check]
+    needs: [plugin, pack, brand, repo-check]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:

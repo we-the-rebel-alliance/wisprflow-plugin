@@ -1,6 +1,6 @@
 name: docs
 
-# The `ci` workflow's `docs` job builds the site with `mkdocs build --strict` on every pull request. This workflow
+# The reusable plugin CI's `docs` job builds the site with `mkdocs build --strict` on every pull request. This workflow
 # publishes that site to GitHub Pages on a push to master, including a change to this workflow, and on a manual run
 # from master. Turning Pages on is a repository setting, and the master's.
 #

@@ -1,5 +1,5 @@
-// The repository's reading surface: the README's standard sections, the MkDocs site and its navigation, the docs job
-// and the Pages deploy, the Release's files against SHA256SUMS, every relative link, and no legacy word. A change that
+// The repository's reading surface: the README's standard sections, the MkDocs site and its navigation, the CI pin,
+// jobs and Pages deploy, the Release's files against SHA256SUMS, every relative link, and no legacy word. A change that
 // breaks one of them fails here before CI builds the site.
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
@@ -62,7 +62,7 @@ interface Job {
 
 /** The organisation's reusable workflows, and the refs this repository calls them at. */
 const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows"
-const CI_PIN = "b05dc2ef3d171ecce412b4bae157f82f879744ac"
+const CI_PIN = "9d8a2e4d7fd27c8d0ea1fe37dcd48f3c7fc96b4d"
 const RELEASE_PIN = "676c58ee37ae4d3661ffca68150f37bfe84adabc"
 
 function headings(markdown: string): string[] {
@@ -182,17 +182,23 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
   const plugin = workflow.jobs?.plugin
   assert.ok(plugin !== undefined, "the calling job is named plugin, never ci: a called workflow reports plugin / ci")
   assert.equal(plugin.uses, `${REUSABLE}/reusable-plugin-ci.yml@${CI_PIN}`)
-  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.6.7" })
+  assert.deepEqual(plugin.with, {
+    runner: "boxd-public",
+    install: true,
+    "opencode-version": "2.6.7",
+    "check_font_coverage": true,
+  })
   assert.equal(plugin["runs-on"], undefined, "a called workflow's runner comes from its with")
 
   const pack = workflow.jobs?.pack
   assert.ok(pack !== undefined, "the pack test is not in the reusable check, so it stays a job of its own")
   assert.ok(pack.steps?.some((step) => step.run === "npm run test:pack"), "the pack job runs npm run test:pack")
 
-  const docs = workflow.jobs?.docs
-  assert.ok(docs !== undefined, "the docs job builds the site where the standard's check reads it")
-  assert.equal(docs["runs-on"], "boxd-public")
-  assert.ok(docs.steps?.some((step) => step.run?.includes("mkdocs build --strict")), "the docs job builds with --strict")
+  assert.equal(
+    workflow.jobs?.docs,
+    undefined,
+    "the pinned reusable plugin job runs strict MkDocs and proves both font families, so no local docs job duplicates it",
+  )
 
   const brand = workflow.jobs?.brand
   assert.ok(brand !== undefined, "the brand job is a job of its own")
@@ -213,7 +219,7 @@ test("the reusable plugin CI carries the gate, and a top-level ci job keeps the 
   const ci = workflow.jobs?.ci
   assert.ok(ci !== undefined)
   assert.equal(ci.if, "always()")
-  assert.deepEqual(ci.needs, ["plugin", "pack", "docs", "brand", "repo-check"])
+  assert.deepEqual(ci.needs, ["plugin", "pack", "brand", "repo-check"])
   const gate = ci.steps?.[0]?.run ?? ""
   assert.match(gate, /for result in \$RESULTS; do/, "the gate compares every needed job's result")
   assert.match(gate, /if \[ "\$result" != "success" \]; then/, "the gate fails on any result that is not success")

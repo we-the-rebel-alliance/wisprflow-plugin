@@ -329,11 +329,12 @@ python3 -m venv .venv
 ```
 
 `npm run check` runs Biome, the brand guard, the type check, the bundle, the unit, host and fixture tests, the pack
-test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow at the
-reviewed commit `b05dc2ef3d171ecce412b4bae157f82f879744ac`: `check` runs the same steps, `docs` builds this site,
-`actionlint` lints every workflow and `install` installs the pushed commit in OpenCode 2.6.7. A `pack` job runs the
-packed tarball, a `docs` job proves the built site carries its own faces, a `brand` job runs the brand guard, and a
-`repo-check` job runs the organisation's repository standard (decision 0058). The required `ci` job needs them all.
+test, `plugin-kit check` and `plugin-kit docs --check`. CI calls the organisation's reusable plugin workflow pinned at
+commit `9d8a2e4d7fd27c8d0ea1fe37dcd48f3c7fc96b4d` with `check_font_coverage: true`: `check` runs the same steps, `docs` builds
+this site with strict MkDocs and proves it carries its own OpenMono and Inter faces and OFLs, the CSS code and text font
+variables and no font host, `actionlint` lints every workflow and `install` installs the pushed commit in OpenCode
+2.6.7. A `pack` job runs the packed tarball, a `brand` job runs the brand guard, and a `repo-check` job runs the
+organisation's repository standard (decision 0058). The required `ci` job needs them all.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request conventions.
 
 ## Release
